@@ -1,0 +1,27 @@
+# Tiến trình phát triển – Đọc Việt
+
+Cập nhật: 2026-12-08
+
+## Đã xong
+- App web local (stdlib http.server + 1 file HTML): đọc, tốc độ 0.5–2.5x, thanh tiến độ (đã tải/đã đọc, bấm để tua), nền xanh đoạn đã tải.
+- Đệm thích ứng: tách câu → chunk (chunk đầu 1 câu, sau ≤240 ký tự), tải song song nhiều luồng, tính ETA trước khi phát; văn bản ngắn phát ngay.
+- Phát liền mạch (2 phần tử Audio, chuẩn bị đoạn kế).
+- Cắt khoảng lặng đầu/đuôi mỗi chunk (miniaudio + lameenc) → đổi đoạn/đổi giọng mượt.
+- Chuẩn hoá văn bản (ngày, số, tiền, đơn vị, viết tắt).
+- Sắc thái giọng (pitch/rate) – 6 mức; chỉ 2 giọng Việt có sẵn, không đổi được giọng vùng miền.
+- Tiền tố giọng: `(nam)`, `(nữ)`, `(chung)` + tiền tố tự tạo (tên, giọng, sắc thái), lưu localStorage; tiền tố đặt đầu/giữa dòng, tự cắt khỏi nội dung đọc.
+- Xuất mp3 (job nền, tiến độ, chọn tốc độ, nhiều giọng theo tiền tố, bản sao ở `output/`).
+- CLI (`read|say|app|voices`), MCP server cho Claude Desktop (`doc_van_ban`, `mo_app_doc`), skill `doc-viet`.
+- Đóng gói di chuyển máy: `deps.py` (tự cài thư viện thiếu), `setup_claude.py`, `install.bat`, `start.bat`, `requirements.txt`, README.
+
+## Hạn chế đã biết
+- edge-tts chậm và có giới hạn tốc độ (mã 1006) khi song song quá nhiều → mặc định 6 luồng, thử lại 3 lần.
+- Không có giọng vùng miền; pitch không đổi được giọng Bắc/Nam.
+- CLI/MCP chưa hiểu tiền tố giọng.
+- Báo cáo "file mp3 lưu không nghe được": chưa tái hiện; server đã kiểm tra file ghi ra hợp lệ, có nghe thử trước khi tải.
+- Cài đặt trình duyệt (tiền tố, giọng, tốc độ) không đi theo thư mục khi chuyển máy.
+
+## Hướng tiếp
+- Cho CLI/MCP hỗ trợ tiền tố giọng.
+- Nút xuất/nhập cài đặt (JSON) để chuyển giữa máy.
+- Thử engine khác (giọng vùng miền) nếu cần.
