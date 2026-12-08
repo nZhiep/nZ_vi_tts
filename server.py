@@ -1,5 +1,5 @@
 """Doc Viet - app doc text tieng Viet (local). Chay: py server.py"""
-import asyncio, hashlib, json, random, re, sys, threading, time, webbrowser
+import asyncio, collections, hashlib, json, random, re, sys, threading, time, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -34,15 +34,64 @@ def tone_params(tone, speed=1.0):
     _, pitch, mul = TONES.get(tone, TONES["goc"])
     return rate_str(min(2.0, max(0.5, speed * mul))), pitch
 
-# edge-tts tự thử lại bên trong (mặc định 2 lần, mỗi lần treo ~10 s) → một đoạn lỗi có thể kẹt >40 s.
-# Tắt thử lại nội bộ, đặt timeout ngắn và tự thử lại nhanh ở get_audio; tối đa EDGE_SLOTS yêu cầu cùng lúc tới dịch vụ.
-EDGE_SLOTS = threading.BoundedSemaphore(8)
+# ---- Gọi edge-tts ----
+# Đo thực tế (12/2026): giọng tiếng Việt của edge-tts chỉ thành công ~10-20% mỗi lần thử, lỗi báo về nhanh (~3 s) nên
+# mỗi đoạn gửi vài lần thử SONG SONG và lấy cái về trước (hedging); tổng số kết nối được giới hạn (EDGE_CONN).
+# Khi dịch vụ ổn (>=70% lần thử gần đây thành công) thì chỉ gửi 1 lần thử/đoạn để khỏi lãng phí.
+# Gửi thưa/rải đều không cải thiện tỉ lệ lỗi (đã đo) nên không làm. edge-tts tự thử lại nội bộ bị tắt (max_retries=0).
+EDGE_CONN = 8                 # tối đa kết nối đồng thời tới dịch vụ (cả server)
+HEDGE = 3                     # số lần thử song song mỗi đoạn khi dịch vụ hay lỗi
+ROUNDS = 4                    # số vòng thử cho mỗi đoạn trước khi báo lỗi
 _LOCKS, _LOCKS_G = {}, threading.Lock()
-TRIES = 4
+_RECENT = collections.deque(maxlen=20)       # kết quả các lần thử gần nhất
+_LOOP = asyncio.new_event_loop()
+threading.Thread(target=_LOOP.run_forever, daemon=True, name="edge-loop").start()
+_SEM = None
 
-async def synth(text, voice, path, rate="+0%", pitch="+0Hz"):
-    await edge_tts.Communicate(normalize(text), voice, rate=rate, pitch=pitch,
-                               connect_timeout=8, receive_timeout=25, max_retries=0).save(str(path))
+def _sem():
+    global _SEM
+    if _SEM is None: _SEM = asyncio.Semaphore(EDGE_CONN)
+    return _SEM
+
+async def _attempt(text, voice, path, rate, pitch):
+    async with _sem():
+        try:
+            await edge_tts.Communicate(normalize(text), voice, rate=rate, pitch=pitch,
+                                       connect_timeout=8, receive_timeout=25, max_retries=0).save(str(path))
+        except asyncio.CancelledError: raise
+        except Exception:
+            _RECENT.append(False); raise
+        _RECENT.append(True)
+
+def _width():
+    r = list(_RECENT)
+    if len(r) < 4: return 2
+    return 1 if sum(r) / len(r) >= 0.7 else HEDGE
+
+async def synth_hedged(text, voice, out, rate="+0%", pitch="+0Hz"):
+    last = None
+    for r in range(ROUNDS):
+        paths = [out.with_suffix(f".{r}{j}.tmp") for j in range(_width())]
+        tasks = [asyncio.create_task(_attempt(text, voice, pth, rate, pitch)) for pth in paths]
+        winner = None
+        try:
+            pending = set(tasks)
+            while pending and winner is None:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for d in done:
+                    if d.exception() is None: winner = paths[tasks.index(d)]; break
+                    last = d.exception()
+        finally:
+            for t in tasks:
+                if not t.done(): t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if winner is not None:
+            winner.replace(out)
+            for pth in paths: pth.unlink(missing_ok=True)
+            return
+        for pth in paths: pth.unlink(missing_ok=True)
+        await asyncio.sleep(0.3)
+    raise last or RuntimeError("edge-tts không trả về âm thanh")
 
 def get_audio(text, voice, rate="+0%", pitch="+0Hz", raw=False):
     key = hashlib.sha1((f"{voice}|{text}" if rate == "+0%" and pitch == "+0Hz" else f"{voice}|{rate}|{pitch}|{text}").encode()).hexdigest()
@@ -51,15 +100,7 @@ def get_audio(text, voice, rate="+0%", pitch="+0Hz", raw=False):
         with _LOCKS_G: lk = _LOCKS.setdefault(key, threading.Lock())
         with lk:                                       # cùng một đoạn chỉ gọi dịch vụ một lần; yêu cầu trùng chờ rồi dùng kết quả
             if not p.exists():
-                tmp = p.with_suffix(f".{threading.get_ident()}.tmp")
-                for attempt in range(TRIES):
-                    try:
-                        with EDGE_SLOTS: asyncio.run(synth(text, voice, tmp, rate, pitch))
-                        break
-                    except Exception:
-                        if attempt == TRIES - 1: raise
-                        time.sleep(0.5 * (attempt + 1) + random.random() * 0.5)   # thử lại nhanh, có xáo trộn nhẹ
-                tmp.replace(p)
+                asyncio.run_coroutine_threadsafe(synth_hedged(text, voice, p, rate, pitch), _LOOP).result()
         with _LOCKS_G: _LOCKS.pop(key, None)
     data = p.read_bytes()
     if raw: return data

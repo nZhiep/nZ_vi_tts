@@ -18,7 +18,11 @@ Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
 - Triệu chứng: các đoạn tải "ngẫu nhiên", đoạn đầu kẹt → khựng. Nguyên nhân: edge-tts bị giới hạn tốc độ (≈3/4 yêu cầu lỗi `ConnectionClosedBeforeAudio`), cộng thử lại lồng nhau (edge-tts tự thử 2 lần + vòng thử của server) làm một đoạn lỗi kẹt >40 s.
 - Server: tắt thử lại nội bộ của edge-tts (`max_retries=0`, timeout 8/25 s), tự thử 4 lần nhanh; khoá theo đoạn để yêu cầu trùng không gọi dịch vụ lần hai; tối đa 8 yêu cầu đồng thời tới dịch vụ.
 - Trình duyệt: ưu tiên đoạn thiếu đầu tiên (thử lại sau 0,3 s), tự giảm số luồng khi lỗi và tăng lại khi ổn, không tải xa hơn 150 s phía trước khi đang phát; giao diện hiện đoạn đang tải (gạch xanh), lỗi (hồng) và "chờ đoạn N (thử lại k/5)".
-- Chưa kiểm chứng được tốc độ khi dịch vụ bình thường (lúc thử dịch vụ đang từ chối phần lớn yêu cầu).
+- Đo thực tế (12/2026): giọng **tiếng Việt** của edge-tts chỉ thành công ~5–20% mỗi lần thử (lỗi `ConnectionClosedBeforeAudio` báo về sau ~3 s), trong khi giọng en-US thành công 6/6 → lỗi nằm ở phía dịch vụ cho giọng Việt, không phải do mạng/đồng hồ/tần suất gửi. edge-tts 7.4.2 đã là bản mới nhất.
+- Đã thử và **bỏ**: gửi rải đều (cách 1/4/10 s vẫn 0–25% thành công) và ngắt mạch — vô ích vì lỗi không phụ thuộc tần suất.
+- Đã làm: **gửi nhiều lần thử song song cho mỗi đoạn, lấy cái về trước** (hedging; 2–3 lần/đoạn, tối đa 8 kết nối toàn server, tự về 1 lần khi dịch vụ ổn ≥70%). Đo: 16 đoạn trong ~82 s, 12/16 xong ngay lần gọi đầu (mã cũ 8/16); đoạn đầu sẵn sàng sau ~20 s. Tốc độ tải ~45 ký tự/s ≈ 2–3 lần tốc độ đọc.
+- Chưa thử: dùng lại một kết nối websocket cho nhiều đoạn; Azure Speech chính thức (gói F0) làm dự phòng — đã bàn, người dùng chưa chọn.
+- Lưu ý khi đo: khởi động lại server phải kiểm tra PID đang giữ cổng 8765 thật sự đã đổi (có lần dừng không được tiến trình cũ nên đo nhầm mã cũ).
 
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
