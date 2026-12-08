@@ -102,7 +102,7 @@ let safe=+(localStorage.safe||1.3);
 
 // ===== Cài đặt UI =====
 $('rate').value=localStorage.rate||1;
-function setRate(){const r=+$('rate').value; AU.forEach(a=>a.playbackRate=r); $('rv').textContent=r.toFixed(2)+'x'; localStorage.rate=r;}
+function setRate(){const r=+$('rate').value; AU.forEach(a=>{a.defaultPlaybackRate=r; a.playbackRate=r;}); $('rv').textContent=r.toFixed(2)+'x'; localStorage.rate=r;}
 $('rate').oninput=setRate; setRate();
 $('safe').value=String(safe); if(!$('safe').value) $('safe').value='1.3';
 $('conc').value=CONC; $('conc').onchange=()=>{CONC=+$('conc').value; cc=CONC; localStorage.conc=CONC; pump();};
@@ -309,12 +309,13 @@ function advance(){                       // hết đoạn hiện tại → sang
   const n=idx+1;
   if(n>=chunks.length){ stop(); idx=0; cur=0; mark(); st('Đã đọc xong.'); return; }
   if(state[n]===2 && prepIdx===n){
-    const old=audio; audio=nextEl; nextEl=old; prepIdx=-1; idx=n; base=n; cur=chunks[n].a; mark();
+    const old=audio; audio=nextEl; nextEl=old; prepIdx=-1; idx=n; base=n; cur=chunks[n].a; mark(); audio.playbackRate=+$('rate').value;
     audio.play().catch(()=>go(n,false)); old.pause();
     st(`Đang đọc đoạn ${n+1}/${chunks.length}`); pump(); prepareNext();
   } else go(n,false);                     // chưa tải kịp → đệm lại
 }
-AU.forEach(a=>{ a.ontimeupdate=onTime; a.onended=function(){ if(this===audio&&playing) advance(); }; });
+AU.forEach(a=>{ a.onplay=a.onloadedmetadata=function(){ const r=+$('rate').value; if(this.playbackRate!==r) this.playbackRate=r; };   // load()/đổi src đặt lại tốc độ về 1 → ép lại
+  a.ontimeupdate=onTime; a.onended=function(){ if(this===audio&&playing) advance(); }; });
 function waitBuffer(i,my){
   return new Promise((res,rej)=>{
     const t=setInterval(()=>{
