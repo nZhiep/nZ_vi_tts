@@ -58,7 +58,7 @@ button:disabled{cursor:not-allowed;opacity:.65}
   <span class="hint">đầu dòng ghi tiền tố: <b id="plist"></b></span>
   <div id="gbox" style="display:none;width:100%">
    <div id="splist"></div>
-   <div class="g"><input id="newsp" maxlength="30" placeholder="Thêm tiền tố mới, ví dụ: Lan, ông Tư, kể chuyện"> <button id="addsp">+ Thêm</button> <span id="spmsg" class="spmsg"></span></div>
+   <div class="g"><input id="newsp" maxlength="30" placeholder="Thêm tiền tố mới, ví dụ: Lan, ông Tư, kể chuyện"> <button id="addsp">+ Thêm</button> <button id="spexp" title="Lưu danh sách tiền tố + giọng mặc định ra file .json (để chép sang máy khác / đưa vào kho truyện)">⬇ Xuất</button> <button id="spimp" title="Nạp danh sách tiền tố từ file .json">⬆ Nhập</button><input type="file" id="spfile" accept=".json,application/json" style="display:none"> <span id="spmsg" class="spmsg"></span></div>
    <div class="hint">Dòng không có tiền tố, hoặc ghi <code>(chung)</code> → dùng giọng mặc định ở thanh dưới: <b id="dflt"></b></div>
   </div>
  </div>
@@ -157,6 +157,32 @@ $('addsp').onclick=()=>{
   if(findSp(n)){ spMsg('Tiền tố này đã có.'); return; }
   SP.push({name:n,voice:$('voice').value,tone:$('tone').value});
   $('newsp').value=''; spMsg(''); renderSp(); spChanged(true);
+};
+// Xuất / nhập cài đặt tiền tố (cài đặt nằm trong trình duyệt nên không đi theo thư mục dự án)
+$('spexp').onclick=()=>{
+  const data={app:'doc-viet',version:1,speakers:{on:gdrOn(),list:SP.map(x=>({name:x.name,voice:x.voice,tone:x.tone}))},defaults:{voice:$('voice').value,tone:$('tone').value}};
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  a.download='doc-viet-tien-to.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  spMsg('Đã xuất '+SP.length+' tiền tố.');
+};
+$('spimp').onclick=()=>$('spfile').click();
+$('spfile').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    const d=JSON.parse(await f.text()), L=(d.speakers&&d.speakers.list)||d.list;
+    if(!Array.isArray(L)) throw new Error('thiếu danh sách tiền tố');
+    const ok=[], bad=[];
+    for(const x of L){
+      if(x&&typeof x.name==='string'&&x.name.trim()&&x.name.length<=30&&!/[\(\)\[\]（）]/.test(x.name)&&VOICES_MAP[x.voice]&&TONES_MAP[x.tone]&&norm(x.name)!=='chung'&&!ok.some(y=>norm(y.name)===norm(x.name))) ok.push({name:x.name.trim(),voice:x.voice,tone:x.tone});
+      else bad.push(x&&x.name||'?');
+    }
+    if(!ok.length) throw new Error('không có tiền tố hợp lệ');
+    SP=ok;
+    if(d.defaults){ if(VOICES_MAP[d.defaults.voice]) $('voice').value=d.defaults.voice; if(TONES_MAP[d.defaults.tone]) $('tone').value=d.defaults.tone; localStorage.voice=$('voice').value; localStorage.tone=$('tone').value; }
+    const on=d.speakers?d.speakers.on:d.on; $('gdr').checked=on===undefined?true:!!on;
+    renderSp(); spChanged(true);
+    spMsg('Đã nhập '+ok.length+' tiền tố'+(bad.length?' · bỏ qua '+bad.length+' mục không hợp lệ ('+bad.slice(0,3).join(', ')+')':'')+'.');
+  }catch(err){ spMsg('Không nhập được: '+err.message); }
 };
 $('newsp').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('addsp').click(); } });
 const voiceChanged=()=>{ localStorage.voice=$('voice').value; localStorage.tone=$('tone').value; saveSp(); if(chunks.length){ resetLoad(); pump(); if(playing) go(idx); } };

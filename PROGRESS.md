@@ -29,6 +29,8 @@ Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
 - Bắt đầu phát khi đã tải **liên tục ~5 đoạn ở tốc độ 1x, nhân theo tốc độ phát** (1.5x → 8 đoạn, 2x → 10, 0.8x → 4), nhân thêm mức "Đệm" (vừa đủ/an toàn/rất an toàn); hoặc khi đã tải hết phần còn lại. Đệm lại giữa chừng chỉ cần một nửa. Thanh trạng thái hiện "đang đệm k/N đoạn".
 - **Tự tải**: có văn bản mà 2 s không sửa/xóa thì tự dựng bản đọc và tải (ô "tự tải sau 2 giây" tắt/bật được, nhớ trong trình duyệt). Dán, gõ và mở file đều kích hoạt; gõ tiếp thì đếm lại 2 s.
 
+- **Xuất/Nhập tiền tố** (nút ⬇ Xuất / ⬆ Nhập ở khối tiền tố): lưu danh sách tiền tố + giọng mặc định ra `doc-viet-tien-to.json` và nạp lại, nên cài đặt đi theo file thay vì kẹt trong trình duyệt. Nhập bỏ qua mục sai (tên `chung`, giọng/sắc thái không có, trùng tên).
+
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
 - Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.
