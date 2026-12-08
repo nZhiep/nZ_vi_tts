@@ -1,5 +1,5 @@
 """Doc Viet - app doc text tieng Viet (local). Chay: py server.py"""
-import asyncio, hashlib, json, re, sys, time, webbrowser
+import asyncio, hashlib, json, random, re, sys, threading, time, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -34,26 +34,38 @@ def tone_params(tone, speed=1.0):
     _, pitch, mul = TONES.get(tone, TONES["goc"])
     return rate_str(min(2.0, max(0.5, speed * mul))), pitch
 
+# edge-tts tự thử lại bên trong (mặc định 2 lần, mỗi lần treo ~10 s) → một đoạn lỗi có thể kẹt >40 s.
+# Tắt thử lại nội bộ, đặt timeout ngắn và tự thử lại nhanh ở get_audio; tối đa EDGE_SLOTS yêu cầu cùng lúc tới dịch vụ.
+EDGE_SLOTS = threading.BoundedSemaphore(8)
+_LOCKS, _LOCKS_G = {}, threading.Lock()
+TRIES = 4
+
 async def synth(text, voice, path, rate="+0%", pitch="+0Hz"):
-    await edge_tts.Communicate(normalize(text), voice, rate=rate, pitch=pitch).save(str(path))
+    await edge_tts.Communicate(normalize(text), voice, rate=rate, pitch=pitch,
+                               connect_timeout=8, receive_timeout=25, max_retries=0).save(str(path))
 
 def get_audio(text, voice, rate="+0%", pitch="+0Hz", raw=False):
     key = hashlib.sha1((f"{voice}|{text}" if rate == "+0%" and pitch == "+0Hz" else f"{voice}|{rate}|{pitch}|{text}").encode()).hexdigest()
     p = CACHE / f"{key}.mp3"
     if not p.exists():
-        tmp = p.with_suffix(".tmp")
-        for attempt in range(3):
-            try:
-                asyncio.run(synth(text, voice, tmp, rate, pitch)); break
-            except Exception:
-                if attempt == 2: raise
-                time.sleep(2 * (attempt + 1))      # bị giới hạn tốc độ → chờ rồi thử lại
-        tmp.replace(p)
+        with _LOCKS_G: lk = _LOCKS.setdefault(key, threading.Lock())
+        with lk:                                       # cùng một đoạn chỉ gọi dịch vụ một lần; yêu cầu trùng chờ rồi dùng kết quả
+            if not p.exists():
+                tmp = p.with_suffix(f".{threading.get_ident()}.tmp")
+                for attempt in range(TRIES):
+                    try:
+                        with EDGE_SLOTS: asyncio.run(synth(text, voice, tmp, rate, pitch))
+                        break
+                    except Exception:
+                        if attempt == TRIES - 1: raise
+                        time.sleep(0.5 * (attempt + 1) + random.random() * 0.5)   # thử lại nhanh, có xáo trộn nhẹ
+                tmp.replace(p)
+        with _LOCKS_G: _LOCKS.pop(key, None)
     data = p.read_bytes()
     if raw: return data
     pp = p.with_suffix(".t.mp3")                      # bản đã cắt lặng, lưu cạnh bản gốc
     if not pp.exists():
-        t = trim_silence(data); tmp = pp.with_suffix(".tmp"); tmp.write_bytes(t); tmp.replace(pp)
+        t = trim_silence(data); tmp = pp.with_suffix(f".{threading.get_ident()}.tmp"); tmp.write_bytes(t); tmp.replace(pp)
     return pp.read_bytes()
 
 # ---- Cắt khoảng lặng thật: giải mã → đo biên độ → bỏ lặng đầu/cuối, rút ngắn quãng nghỉ giữa câu → mã hoá lại ----

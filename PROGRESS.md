@@ -14,6 +14,12 @@ Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
 - CLI (`read|say|app|voices`), MCP server cho Claude Desktop (`doc_van_ban`, `mo_app_doc`), skill `doc-viet`.
 - Đóng gói di chuyển máy: `deps.py` (tự cài thư viện thiếu), `setup_claude.py`, `install.bat`, `start.bat`, `requirements.txt`, README.
 
+## Đã sửa: bộ tải (2026-12-08)
+- Triệu chứng: các đoạn tải "ngẫu nhiên", đoạn đầu kẹt → khựng. Nguyên nhân: edge-tts bị giới hạn tốc độ (≈3/4 yêu cầu lỗi `ConnectionClosedBeforeAudio`), cộng thử lại lồng nhau (edge-tts tự thử 2 lần + vòng thử của server) làm một đoạn lỗi kẹt >40 s.
+- Server: tắt thử lại nội bộ của edge-tts (`max_retries=0`, timeout 8/25 s), tự thử 4 lần nhanh; khoá theo đoạn để yêu cầu trùng không gọi dịch vụ lần hai; tối đa 8 yêu cầu đồng thời tới dịch vụ.
+- Trình duyệt: ưu tiên đoạn thiếu đầu tiên (thử lại sau 0,3 s), tự giảm số luồng khi lỗi và tăng lại khi ổn, không tải xa hơn 150 s phía trước khi đang phát; giao diện hiện đoạn đang tải (gạch xanh), lỗi (hồng) và "chờ đoạn N (thử lại k/5)".
+- Chưa kiểm chứng được tốc độ khi dịch vụ bình thường (lúc thử dịch vụ đang từ chối phần lớn yêu cầu).
+
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
 - Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.

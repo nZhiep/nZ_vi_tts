@@ -12,6 +12,8 @@ textarea{width:100%;height:260px;padding:12px;font:inherit;border:1px solid #ccc
 #reader span.ld{background:#d4f0dc}          /* đã tải xong → nền xanh */
 #reader span:hover{background:#eee}
 #reader span.ld:hover{background:#c2e8cd}
+#reader span.ldg{box-shadow:inset 0 -2px 0 #6c9be8}   /* đang tải */
+#reader span.rtr{background:#fde0dc}                   /* lỗi, đang thử lại */
 #reader span.cur{background:#ffd966}
 #reader span.done{color:#888}
 .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;padding:10px 16px 12px}
@@ -103,7 +105,7 @@ $('rate').value=localStorage.rate||1;
 function setRate(){const r=+$('rate').value; AU.forEach(a=>a.playbackRate=r); $('rv').textContent=r.toFixed(2)+'x'; localStorage.rate=r;}
 $('rate').oninput=setRate; setRate();
 $('safe').value=String(safe); if(!$('safe').value) $('safe').value='1.3';
-$('conc').value=CONC; $('conc').onchange=()=>{CONC=+$('conc').value; localStorage.conc=CONC; pump();};
+$('conc').value=CONC; $('conc').onchange=()=>{CONC=+$('conc').value; cc=CONC; localStorage.conc=CONC; pump();};
 $('safe').onchange=()=>{safe=+$('safe').value; localStorage.safe=safe;};
 const sel=id=>{ const o=$(id).selectedOptions[0]; return o?o.textContent:''; };
 function dfltLabel(){ $('dflt').textContent=sel('voice')+' · '+sel('tone'); }
@@ -222,27 +224,40 @@ function makeChunks(){
 const chunkOf=s=>chunks.findIndex(c=>s>=c.a&&s<=c.b);
 
 // ===== Bộ tải (chạy nền, tối đa CONC request song song, ưu tiên từ vị trí đang đọc) =====
+// Quy tắc: luôn tải theo thứ tự từ vị trí đang đọc; đoạn thiếu đầu tiên ("đầu hàng") được ưu tiên thử lại ngay.
+// Tự giảm số luồng (cc) khi gặp lỗi — dịch vụ đang giới hạn thì mở thêm luồng chỉ làm đoạn đầu chậm hơn — và tăng lại khi ổn.
+// Khi đang phát và đã đệm đủ AHEAD_S giây phía trước thì tạm không tải xa hơn (đỡ dồn tải vào dịch vụ).
+const AHEAD_S=150, MAX_TRIES=5;
+let cc=CONC, okRun=0, t0s=[];
 function resetLoad(){
   buildId++; urls.forEach(u=>u&&URL.revokeObjectURL(u));
-  state=chunks.map(()=>0); urls=[]; tries=[]; durs=[]; samples=[]; lastErr='';
+  state=chunks.map(()=>0); urls=[]; tries=[]; durs=[]; samples=[]; lastErr=''; cc=CONC; okRun=0; t0s=[];
 }
+function aheadSec(){ let B=0,k=base; while(k<chunks.length&&state[k]===2){B+=chunks[k].n;k++;} return B/playCps(); }
 function pump(){
-  while(active<CONC){
+  while(active<cc){
     let i=-1; for(let k=base;k<chunks.length;k++) if(state[k]===0){i=k;break;}
     if(i<0) return;
+    const head=chunks.findIndex((c,k)=>k>=base&&state[k]!==2);
+    if(playing && !audio.paused && i!==head && aheadSec()>=AHEAD_S) return;
     startLoad(i);
   }
 }
 function startLoad(i){
-  state[i]=1; active++;
+  state[i]=1; active++; t0s[i]=performance.now();
   const bid=buildId, t0=performance.now(), {voice,tone}=voiceFor(chunks[i].sp);
   fetch('/api/tts?voice='+encodeURIComponent(voice)+'&tone='+encodeURIComponent(tone)+'&text='+encodeURIComponent(chunks[i].text))
     .then(r=>{ if(!r.ok) throw new Error('Lỗi TTS '+r.status); return r.blob(); })
     .then(b=>{ if(bid!==buildId) return;
       urls[i]=URL.createObjectURL(b); state[i]=2;
+      if(++okRun>=3 && cc<CONC){ cc++; okRun=0; }
       samples.push({s:t0,t:performance.now(),n:chunks[i].n}); measure(i,bid); })
-    .catch(e=>{ if(bid!==buildId) return; lastErr=e.message; tries[i]=(tries[i]||0)+1;
-      if(tries[i]>=3) state[i]=3; else { state[i]=4; setTimeout(()=>{ if(bid===buildId&&state[i]===4){state[i]=0;pump();} },1500); } })
+    .catch(e=>{ if(bid!==buildId) return; lastErr=e.message; tries[i]=(tries[i]||0)+1; okRun=0;
+      cc=Math.max(Math.min(2,CONC),cc-1);
+      if(tries[i]>=MAX_TRIES) state[i]=3;
+      else { state[i]=4;
+        const isHead=chunks.findIndex((c,k)=>k>=base&&state[k]!==2)===i;
+        setTimeout(()=>{ if(bid===buildId&&state[i]===4){state[i]=0;pump();} }, isHead?300:1200*tries[i]); } })
     .finally(()=>{ active--; pump(); });
 }
 // đo thời lượng thật của đoạn để biết tốc độ đọc (ký tự/giây)
@@ -336,8 +351,11 @@ function ui(){
   const {B}=stats(idx), g=genRate();
   const buffering=playing&&audio.paused;
   $('prog').classList.toggle('busy',loaded<total);
-  chunks.forEach((c,k)=>{ const on=state[k]===2; for(let s=c.a;s<=c.b;s++) spans[s]?.classList.toggle('ld',on); });   // nền xanh: đoạn đã tải
-  $('pt1').textContent=`Đã tải ${Math.round(100*loaded/total)}% · Đã đọc ${Math.round(100*pos/total)}%`+(buffering?' · đang đệm…':'');
+  chunks.forEach((c,k)=>{ const on=state[k]===2, ing=state[k]===1, rt=state[k]===4||state[k]===3;
+    for(let s=c.a;s<=c.b;s++){ const e=spans[s]; if(!e) continue; e.classList.toggle('ld',on); e.classList.toggle('ldg',ing); e.classList.toggle('rtr',rt); } });   // xanh: đã tải · gạch xanh: đang tải · hồng: lỗi/thử lại
+  const head=chunks.findIndex((c,k)=>k>=idx&&state[k]!==2);
+  const wait=(buffering&&head>=0)?` · chờ đoạn ${head+1}`+(tries[head]?` (thử lại ${tries[head]}/${MAX_TRIES})`:state[head]===1?` (${Math.round((performance.now()-(t0s[head]||0))/1000)}s)`:''):'';
+  $('pt1').textContent=`Đã tải ${Math.round(100*loaded/total)}% · Đã đọc ${Math.round(100*pos/total)}%`+(buffering?' · đang đệm…'+wait:'');
   $('pt2').textContent=`đệm trước ${fmt(B/playCps())}`+(g?` · tải ${g.toFixed(0)} ký tự/s (đọc ${playCps().toFixed(0)}/s)`:'')+` · còn ~${fmt((total-pos)/playCps())}`;
 }
 setInterval(ui,250);
