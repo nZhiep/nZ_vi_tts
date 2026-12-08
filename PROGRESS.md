@@ -24,6 +24,11 @@ Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
 - Chưa thử: dùng lại một kết nối websocket cho nhiều đoạn; Azure Speech chính thức (gói F0) làm dự phòng — đã bàn, người dùng chưa chọn.
 - Lưu ý khi đo: khởi động lại server phải kiểm tra PID đang giữ cổng 8765 thật sự đã đổi (có lần dừng không được tiến trình cũ nên đo nhầm mã cũ).
 
+## Đã làm: nút Tải trước, quy tắc bắt đầu phát, tự tải (2026-12-08)
+- Nút **⬇ Tải trước** tách khỏi nút Đọc: đang tải thì có vòng quay + "Đang tải k/N"; bấm lần nữa để dừng tải (không dừng được khi đang phát); đoạn lỗi hẳn thì nút thành "⟳ Thử lại n đoạn lỗi". Chỉ tải khi bấm Tải trước hoặc Đọc (không còn tự tải khi bấm Đọc dựng bản đọc).
+- Bắt đầu phát khi đã tải **liên tục ~5 đoạn ở tốc độ 1x, nhân theo tốc độ phát** (1.5x → 8 đoạn, 2x → 10, 0.8x → 4), nhân thêm mức "Đệm" (vừa đủ/an toàn/rất an toàn); hoặc khi đã tải hết phần còn lại. Đệm lại giữa chừng chỉ cần một nửa. Thanh trạng thái hiện "đang đệm k/N đoạn".
+- **Tự tải**: có văn bản mà 2 s không sửa/xóa thì tự dựng bản đọc và tải (ô "tự tải sau 2 giây" tắt/bật được, nhớ trong trình duyệt). Dán, gõ và mở file đều kích hoạt; gõ tiếp thì đếm lại 2 s.
+
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
 - Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.

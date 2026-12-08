@@ -51,7 +51,8 @@ button:disabled{cursor:not-allowed;opacity:.65}
  <h1>Đọc Việt – đọc văn bản tiếng Việt</h1>
  <textarea id="src" placeholder="Dán văn bản tiếng Việt vào đây..."></textarea>
  <div id="reader"></div>
- <div class="row"><input type="file" id="file" accept=".txt,.md"><button id="edit" style="display:none">✎ Sửa văn bản</button><button id="clear" title="Xóa toàn bộ văn bản">🗑 Xóa hết</button></div>
+ <div class="row"><input type="file" id="file" accept=".txt,.md"><button id="edit" style="display:none">✎ Sửa văn bản</button><button id="clear" title="Xóa toàn bộ văn bản">🗑 Xóa hết</button>
+  <label title="Có văn bản mà 2 giây không sửa/xóa thì tự bắt đầu tải" style="margin-left:auto"><input type="checkbox" id="autoload"> tự tải sau 2 giây</label></div>
  <div class="row cfg">
   <label><input type="checkbox" id="gdr"> <b>Phân biệt giọng nam / nữ</b></label>
   <span class="hint">đầu dòng ghi tiền tố: <b id="plist"></b></span>
@@ -75,12 +76,13 @@ button:disabled{cursor:not-allowed;opacity:.65}
  <div class="prog" id="prog" title="Xanh nhạt: đã tải · Xanh đậm: đã đọc · Bấm để tua"><div class="ld" id="ld"></div><div class="pl" id="pp"></div></div>
  <div class="pt"><span id="pt1">Chưa có văn bản</span><span id="pt2"></span></div>
  <button id="prev" title="Câu trước">⏮</button>
+ <button id="load" title="Tải trước toàn bộ văn bản (không phát). Đang tải thì có vòng quay; bấm lần nữa để dừng tải."><span class="spin"></span><span id="loadlbl">⬇ Tải trước</span></button>
  <button id="play" class="p">▶ Đọc</button>
  <button id="next" title="Câu sau">⏭</button>
  <select id="voice"></select>
  <label title="Sắc thái giọng (cao độ, tốc độ nền)">Sắc thái <select id="tone"></select></label>
  <label title="Số luồng tải song song: nhiều hơn thì tải nhanh hơn, quá nhiều có thể bị dịch vụ chặn">Luồng <select id="conc"><option>1</option><option>2</option><option>4</option><option>6</option><option>8</option><option>12</option></select></label>
- <label title="Mức an toàn khi bắt đầu phát">Đệm <select id="safe"><option value="1">vừa đủ</option><option value="1.3">an toàn</option><option value="1.8">rất an toàn</option></select></label>
+ <label title="Bắt đầu phát khi đã tải liên tục ~5 đoạn ở tốc độ 1x (nhân theo tốc độ phát): vừa đủ ≈ 4 · an toàn = 5 · rất an toàn ≈ 7">Đệm <select id="safe"><option value="1">vừa đủ</option><option value="1.3">an toàn</option><option value="1.8">rất an toàn</option></select></label>
  <div class="speed"><span>Tốc độ</span><input type="range" id="rate" min="0.5" max="2.5" step="0.05" value="1"><b id="rv">1.00x</b></div>
  <div class="st" id="st">Sẵn sàng.</div>
 </div></div>
@@ -228,13 +230,14 @@ const chunkOf=s=>chunks.findIndex(c=>s>=c.a&&s<=c.b);
 // Tự giảm số luồng (cc) khi gặp lỗi — dịch vụ đang giới hạn thì mở thêm luồng chỉ làm đoạn đầu chậm hơn — và tăng lại khi ổn.
 // Khi đang phát và đã đệm đủ AHEAD_S giây phía trước thì tạm không tải xa hơn (đỡ dồn tải vào dịch vụ).
 const AHEAD_S=150, MAX_TRIES=5;
-let cc=CONC, okRun=0, t0s=[];
+let cc=CONC, okRun=0, t0s=[], loadOn=false;   // loadOn: chỉ tải khi người dùng bấm Tải trước / Đọc
 function resetLoad(){
   buildId++; urls.forEach(u=>u&&URL.revokeObjectURL(u));
   state=chunks.map(()=>0); urls=[]; tries=[]; durs=[]; samples=[]; lastErr=''; cc=CONC; okRun=0; t0s=[];
 }
 function aheadSec(){ let B=0,k=base; while(k<chunks.length&&state[k]===2){B+=chunks[k].n;k++;} return B/playCps(); }
 function pump(){
+  if(!loadOn) return;
   while(active<cc){
     let i=-1; for(let k=base;k<chunks.length;k++) if(state[k]===0){i=k;break;}
     if(i<0) return;
@@ -279,13 +282,15 @@ function stats(i){                        // B: ký tự đã sẵn liên tục 
   for(;k<chunks.length;k++) if(state[k]!==2) R+=chunks[k].n;
   return {B,R};
 }
-// Bắt đầu khi: đã tải hết phần còn lại, HOẶC thời gian phát phần đã đệm >= thời gian tải phần còn lại (x safe),
-// HOẶC đã đệm >= 50% phần còn lại, HOẶC đệm đủ 2 phút.
+// Bắt đầu phát khi đã tải LIÊN TỤC từ vị trí đọc đủ ~LOAD_N đoạn ở tốc độ 1x; tốc độ phát càng nhanh thì cần càng nhiều đoạn
+// (đọc nhanh hơn thì đuổi kịp việc tải nhanh hơn). Mức "Đệm" (vừa đủ/an toàn/rất an toàn) nhân thêm. Hoặc khi đã tải hết phần còn lại.
+// Đệm lại giữa chừng (đang đọc mà chưa tải kịp) chỉ cần một nửa số đoạn để khỏi chờ lâu.
+const LOAD_N=5; let needMul=1;
+const needChunks=i=>Math.min(Math.max(1,Math.ceil(LOAD_N*(+$('rate').value)*(safe/1.3)*needMul)), Math.max(1,chunks.length-i));
+function contig(i){ let n=0,k=i; while(k<chunks.length&&state[k]===2){n++;k++;} return {n,end:k}; }
 function canStart(i){
-  const {B,R}=stats(i); if(B===0) return false; if(R===0) return true;
-  const g=genRate(); if(!g) return false;
-  const tPlay=B/playCps(), tLoad=R/g;
-  return tPlay>=tLoad*safe || B>=0.5*(B+R) || tPlay>=120;
+  const {n,end}=contig(i); if(n===0) return false;
+  return end>=chunks.length || n>=needChunks(i);
 }
 
 // ===== Phát =====
@@ -327,7 +332,7 @@ function waitBuffer(i,my){
 }
 async function go(i,fresh=true,sent){
   if(i<0||i>=chunks.length){ stop(); idx=0; cur=0; mark(); st('Đã đọc xong.'); return; }
-  const my=++gen; idx=i; base=i; cur=sent??chunks[i].a; mark();
+  const my=++gen; idx=i; base=i; cur=sent??chunks[i].a; mark(); needMul=fresh?1:0.5; loadOn=true;
   playing=true; $('play').textContent='⏸ Tạm dừng'; AU.forEach(a=>a.pause()); prepIdx=-1; pump();
   try{
     if(!(!fresh && state[i]===2)){           // đang đọc liền mạch mà đoạn kế đã sẵn → phát luôn
@@ -343,6 +348,9 @@ function stop(){ gen++; playing=false; audio.pause(); $('play').textContent='▶
 // ===== Thanh tiến độ =====
 function fmt(s){ s=Math.max(0,Math.round(s)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
 function ui(){
+  const nOk=state.filter(x=>x===2).length, nBad=state.filter(x=>x===3).length, busy=loadingNow();
+  $('load').classList.toggle('busy',busy);
+  $('loadlbl').textContent=!chunks.length?'⬇ Tải trước': allLoaded()?'✓ Đã tải xong' : busy?`Đang tải ${nOk}/${chunks.length}` : nBad?`⟳ Thử lại ${nBad} đoạn lỗi` : (nOk?`⏸ Dừng ở ${nOk}/${chunks.length} · tải tiếp`:'⬇ Tải trước');
   if(!chunks.length||!total){ return; }
   if(playing) prepareNext();
   const loaded=chunks.reduce((n,c,k)=>n+(state[k]===2?c.n:0),0);
@@ -356,7 +364,7 @@ function ui(){
     for(let s=c.a;s<=c.b;s++){ const e=spans[s]; if(!e) continue; e.classList.toggle('ld',on); e.classList.toggle('ldg',ing); e.classList.toggle('rtr',rt); } });   // xanh: đã tải · gạch xanh: đang tải · hồng: lỗi/thử lại
   const head=chunks.findIndex((c,k)=>k>=idx&&state[k]!==2);
   const wait=(buffering&&head>=0)?` · chờ đoạn ${head+1}`+(tries[head]?` (thử lại ${tries[head]}/${MAX_TRIES})`:state[head]===1?` (${Math.round((performance.now()-(t0s[head]||0))/1000)}s)`:''):'';
-  $('pt1').textContent=`Đã tải ${Math.round(100*loaded/total)}% · Đã đọc ${Math.round(100*pos/total)}%`+(buffering?' · đang đệm…'+wait:'');
+  $('pt1').textContent=`Đã tải ${Math.round(100*loaded/total)}% · Đã đọc ${Math.round(100*pos/total)}%`+(buffering?` · đang đệm ${contig(idx).n}/${needChunks(idx)} đoạn`+wait:'');
   $('pt2').textContent=`đệm trước ${fmt(B/playCps())}`+(g?` · tải ${g.toFixed(0)} ký tự/s (đọc ${playCps().toFixed(0)}/s)`:'')+` · còn ~${fmt((total-pos)/playCps())}`;
 }
 setInterval(ui,250);
@@ -375,9 +383,32 @@ function build(){
     if(hdr[i]){ const t=document.createElement('i'); t.className='tag'; t.textContent='['+(findSp(spk[i])?.name||spk[i])+'] '; t.style.color=colorOf(spk[i]); e.append(t); }
     e.append(document.createTextNode(s+' '));e.onclick=()=>go(chunkOf(i),true,i);$('reader').append(e);return e;});
   $('src').style.display='none'; $('reader').style.display='block'; $('edit').style.display='';
-  idx=0; cur=0; base=0; pump();            // bắt đầu tải nền ngay
+  idx=0; cur=0; base=0;
   return true;
 }
+// Tự tải: có văn bản mà 2 giây không bị sửa/xóa → dựng bản đọc và bắt đầu tải (giống bấm Tải trước)
+$('autoload').checked=localStorage.autoload!=='0';
+$('autoload').onchange=()=>{ localStorage.autoload=$('autoload').checked?'1':'0'; scheduleAuto(); };
+let autoT=null;
+function scheduleAuto(){
+  clearTimeout(autoT);
+  if(!$('autoload').checked || $('reader').style.display==='block' || $('src').value.trim().length<5) return;
+  autoT=setTimeout(()=>{
+    if(!$('autoload').checked || $('reader').style.display==='block' || $('src').value.trim().length<5) return;
+    if(!build()) return;
+    loadOn=true; pump(); st('Tự động tải (văn bản không đổi sau 2 giây)…');
+  },2000);
+}
+$('src').addEventListener('input',scheduleAuto);
+const allLoaded=()=>chunks.length>0&&state.every(x=>x===2);
+const loadingNow=()=>loadOn&&chunks.length>0&&!allLoaded()&&(active>0||state.some(x=>x===0||x===4));
+$('load').onclick=()=>{
+  if(!sents.length||$('reader').style.display!=='block'){ if(!build()) return; }
+  if(allLoaded()){ st('Đã tải xong toàn bộ.'); return; }
+  if(loadingNow()){ if(playing){ st('Đang phát nên vẫn phải tải tiếp.'); return; } loadOn=false; st('Đã dừng tải (các đoạn đang chạy sẽ xong nốt).'); return; }
+  state.forEach((x,k)=>{ if(x===3){ state[k]=0; tries[k]=0; } });   // thử lại đoạn đã lỗi hẳn
+  loadOn=true; pump(); st('Đang tải…');
+};
 $('play').onclick=()=>{
   if(playing){ stop(); st('Tạm dừng.'); return; }
   if(!sents.length||$('reader').style.display!=='block'){ if(!build()) return; }
@@ -386,7 +417,7 @@ $('play').onclick=()=>{
 };
 $('prev').onclick=()=>{ if(sents.length&&cur>0) go(chunkOf(cur-1),true,cur-1); };
 $('next').onclick=()=>{ if(sents.length&&cur<sents.length-1) go(chunkOf(cur+1),true,cur+1); };
-$('edit').onclick=()=>{ stop(); AU.forEach(a=>a.removeAttribute('src')); prepIdx=-1; $('reader').style.display='none'; $('src').style.display=''; $('edit').style.display='none';
+$('edit').onclick=()=>{ stop(); loadOn=false; AU.forEach(a=>a.removeAttribute('src')); prepIdx=-1; $('reader').style.display='none'; $('src').style.display=''; $('edit').style.display='none';
   sents=[];spk=[];hdr=[];lin=[];chunks=[];idx=0;cur=0; resetLoad(); $('ld').style.width=$('pp').style.width='0'; $('pt1').textContent='Chưa có văn bản'; $('pt2').textContent=''; };
 // ===== Xóa hết =====
 $('clear').onclick=()=>{
@@ -472,7 +503,7 @@ $('save').onclick=async()=>{
   sst(msg+(result.diskPath?` Bản sao: ${result.diskPath}`:''));
 };
 
-$('file').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; $('edit').click(); $('src').value=await f.text(); };
+$('file').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; $('edit').click(); $('src').value=await f.text(); scheduleAuto(); };
 document.addEventListener('keydown',e=>{ if(e.target.tagName==='TEXTAREA') return;
   if(e.code==='Space'){e.preventDefault();$('play').click();}
   if(e.code==='ArrowRight')$('next').click(); if(e.code==='ArrowLeft')$('prev').click(); });
