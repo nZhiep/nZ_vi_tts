@@ -1,6 +1,6 @@
 # Tiến trình phát triển – Đọc Việt
 
-Cập nhật: 2026-12-08
+Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
 
 ## Đã xong
 - App web local (stdlib http.server + 1 file HTML): đọc, tốc độ 0.5–2.5x, thanh tiến độ (đã tải/đã đọc, bấm để tua), nền xanh đoạn đã tải.
@@ -13,6 +13,12 @@ Cập nhật: 2026-12-08
 - Xuất mp3 (job nền, tiến độ, chọn tốc độ, nhiều giọng theo tiền tố, bản sao ở `output/`).
 - CLI (`read|say|app|voices`), MCP server cho Claude Desktop (`doc_van_ban`, `mo_app_doc`), skill `doc-viet`.
 - Đóng gói di chuyển máy: `deps.py` (tự cài thư viện thiếu), `setup_claude.py`, `install.bat`, `start.bat`, `requirements.txt`, README.
+
+## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
+- Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
+- Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.
+- Chưa làm: voice conversion (kNN-VC/RVC) và TTS clone (viXTTS) – cần máy RTX 5060 + Python 3.11/3.12 + PyTorch CUDA 12.8+ và file mẫu giọng hợp lệ.
+- **Việc tiếp theo trên máy RTX 5060:** làm theo mục 5 của docs/THIET-KE-VOICE.md.
 
 ## Hạn chế đã biết
 - edge-tts chậm và có giới hạn tốc độ (mã 1006) khi song song quá nhiều → mặc định 6 luồng, thử lại 3 lần.

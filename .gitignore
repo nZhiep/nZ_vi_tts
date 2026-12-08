@@ -3,3 +3,8 @@ cache/
 output/
 *.log
 *.bak
+voice_lab/venv/
+voice_lab/models/
+voice_lab/out/
+voice_lab/vc/
+voice_lab/refs/
