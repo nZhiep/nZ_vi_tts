@@ -31,6 +31,11 @@ Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
 
 - **Xuất/Nhập tiền tố** (nút ⬇ Xuất / ⬆ Nhập ở khối tiền tố): lưu danh sách tiền tố + giọng mặc định ra `doc-viet-tien-to.json` và nạp lại, nên cài đặt đi theo file thay vì kẹt trong trình duyệt. Nhập bỏ qua mục sai (tên `chung`, giọng/sắc thái không có, trùng tên).
 
+## Đã sửa: giao diện PC + tạo mp3 (2026-12-09)
+- **Tạo mp3 tự ngắt, không tới 100%:** nguyên nhân là một đoạn hết vòng thử thì hủy cả công việc; dịch vụ giọng Việt hay lỗi nên văn bản vài chục đoạn gần như chắc chắn dính. Giờ mỗi đoạn thử tối đa 12 lượt (nghỉ tăng dần), giao diện hiện "đã thử lại n lần (vẫn đang chạy)", có nút ✕ Hủy, chịu mất kết nối ngắn khi hỏi tiến độ; đoạn đã xong nằm sẵn trong cache nên tạo lại sẽ chạy tiếp. Thử thật: 3.415 ký tự / 8 đoạn / 66 s, file 176 s hợp lệ.
+- **Bố cục PC hai cột** (rộng tới 1800 px): trái là khung đọc (tự cuộn) + thanh phát luôn ở dưới; phải là bảng điều khiển (Giọng & tải, Tiền tố, Lưu mp3) cuộn riêng, luôn thấy — hết cảnh phải kéo cuối trang mới bấm được và nút Lưu bị thanh phát che. Dưới 1000 px tự xếp một cột.
+- **Hết giằng màn hình khi đang đọc:** chỉ tự cuộn khi câu đọc sắp ra khỏi khung; người dùng tự cuộn làm câu đọc ra khỏi tầm nhìn thì ngừng bám theo và hiện nút "⤓ Về chỗ đang đọc" (bấm nút, bấm một câu, hoặc tua thì bám lại).
+
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
 - Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.

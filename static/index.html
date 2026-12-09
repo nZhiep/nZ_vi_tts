@@ -4,10 +4,23 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.6 system-ui,Segoe UI,sans-serif;background:#f6f5f2;color:#222}
-.wrap{max-width:860px;margin:0 auto;padding:20px 16px 170px}
+html,body{height:100%}
+body{overflow:hidden}                        /* app giữ đúng chiều cao màn hình; mỗi cột tự cuộn */
+.app{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:16px;height:100vh;padding:14px 18px;max-width:1800px;margin:0 auto}
+.main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+.side{display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto;padding:0 4px 8px 0}
+.side .row{margin-top:0}
+.panel{background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px 14px}
+.panel h2{font-size:13px;margin:0 0 8px;color:#555;text-transform:uppercase;letter-spacing:.04em}
+.vgrid{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.top h1{margin:0 auto 0 0}
+.rdwrap{position:relative;flex:1;min-height:0;display:flex}
+#jump{display:none;position:absolute;right:26px;bottom:14px;z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.2);background:#2a6df4;color:#fff;border-color:#2a6df4}
+@media(max-width:1000px){ body{overflow:auto} .app{grid-template-columns:1fr;height:auto} .rdwrap{min-height:320px;height:55vh} .side{overflow:visible} }
 h1{font-size:20px;margin:0 0 14px}
-textarea{width:100%;height:260px;padding:12px;font:inherit;border:1px solid #ccc;border-radius:8px;resize:vertical}
-#reader{display:none;background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px;min-height:260px}
+textarea{flex:1;min-height:0;width:100%;padding:14px;font:inherit;font-size:17px;border:1px solid #ccc;border-radius:10px;resize:none}
+#reader{display:none;flex:1;min-width:0;min-height:0;overflow-y:auto;background:#fff;border:1px solid #ddd;border-radius:10px;padding:18px 22px;font-size:18px;line-height:1.8}
 #reader span{cursor:pointer;padding:1px 2px;border-radius:3px}
 #reader span.ld{background:#d4f0dc}          /* đã tải xong → nền xanh */
 #reader span:hover{background:#eee}
@@ -16,8 +29,8 @@ textarea{width:100%;height:260px;padding:12px;font:inherit;border:1px solid #ccc
 #reader span.rtr{background:#fde0dc}                   /* lỗi, đang thử lại */
 #reader span.cur{background:#ffd966}
 #reader span.done{color:#888}
-.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;padding:10px 16px 12px}
-.bar .in{max-width:860px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.bar{flex:none;background:#fff;border:1px solid #ddd;border-radius:10px;padding:10px 16px 12px}
+.bar .in{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
 button,select{font:inherit;padding:7px 14px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer}
 button.p{background:#2a6df4;color:#fff;border-color:#2a6df4;min-width:96px}
 .speed{display:flex;align-items:center;gap:8px;flex:1;min-width:240px}
@@ -29,7 +42,9 @@ button.p{background:#2a6df4;color:#fff;border-color:#2a6df4;min-width:96px}
 .prog .pl{position:absolute;left:0;top:0;bottom:0;width:0;background:#2a6df4}
 .prog.busy .ld{background-image:linear-gradient(45deg,rgba(255,255,255,.35) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.35) 50%,rgba(255,255,255,.35) 75%,transparent 75%);background-size:16px 16px;animation:mv 1s linear infinite}
 @keyframes mv{to{background-position:16px 0}}
-.save{flex-wrap:wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:10px 12px}
+.save{flex-wrap:wrap;background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px 14px}
+.save .sst{width:100%}
+.save .bars{display:flex;gap:10px;flex-wrap:wrap;width:100%;align-items:center}
 .save input[type=number]{font:inherit;padding:5px 6px;border:1px solid #bbb;border-radius:6px}
 .spin{display:none;width:14px;height:14px;border:2px solid #cfcfcf;border-top-color:#2a6df4;border-radius:50%;animation:rot .8s linear infinite;vertical-align:-2px;margin-right:6px}
 button.busy .spin{display:inline-block}
@@ -37,7 +52,7 @@ button.busy .spin{display:inline-block}
 button.ok{background:#1f9d55;color:#fff;border-color:#1f9d55}
 button:disabled{cursor:not-allowed;opacity:.65}
 .sst{font-size:13px;color:#555}
-.cfg{flex-wrap:wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:10px 12px}
+.cfg{flex-wrap:wrap;background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px 14px}
 .cfg .g{display:flex;gap:8px;align-items:center;margin:6px 0;width:100%}
 .cfg .g b{min-width:60px}
 .hint{font-size:12.5px;color:#666}
@@ -47,45 +62,55 @@ button:disabled{cursor:not-allowed;opacity:.65}
 .spmsg{color:#c0392b;font-size:12.5px}
 .pt{font-size:12px;color:#555;width:100%;display:flex;justify-content:space-between}
 </style></head><body>
-<div class="wrap">
- <h1>Đọc Việt – đọc văn bản tiếng Việt</h1>
- <textarea id="src" placeholder="Dán văn bản tiếng Việt vào đây..."></textarea>
- <div id="reader"></div>
- <div class="row"><input type="file" id="file" accept=".txt,.md"><button id="edit" style="display:none">✎ Sửa văn bản</button><button id="clear" title="Xóa toàn bộ văn bản">🗑 Xóa hết</button>
+<div class="app">
+ <div class="main">
+  <div class="top"><h1>Đọc Việt</h1></div>
+ <div class="top"><input type="file" id="file" accept=".txt,.md"><button id="edit" style="display:none">✎ Sửa văn bản</button><button id="clear" title="Xóa toàn bộ văn bản">🗑 Xóa hết</button>
   <label title="Có văn bản mà 2 giây không sửa/xóa thì tự bắt đầu tải" style="margin-left:auto"><input type="checkbox" id="autoload"> tự tải sau 2 giây</label></div>
- <div class="row cfg">
-  <label><input type="checkbox" id="gdr"> <b>Phân biệt giọng nam / nữ</b></label>
-  <span class="hint">đầu dòng ghi tiền tố: <b id="plist"></b></span>
-  <div id="gbox" style="display:none;width:100%">
-   <div id="splist"></div>
-   <div class="g"><input id="newsp" maxlength="30" placeholder="Thêm tiền tố mới, ví dụ: Lan, ông Tư, kể chuyện"> <button id="addsp">+ Thêm</button> <button id="spexp" title="Lưu danh sách tiền tố + giọng mặc định ra file .json (để chép sang máy khác / đưa vào kho truyện)">⬇ Xuất</button> <button id="spimp" title="Nạp danh sách tiền tố từ file .json">⬆ Nhập</button><input type="file" id="spfile" accept=".json,application/json" style="display:none"> <span id="spmsg" class="spmsg"></span></div>
-   <div class="hint">Dòng không có tiền tố, hoặc ghi <code>(chung)</code> → dùng giọng mặc định ở thanh dưới: <b id="dflt"></b></div>
+  <div class="rdwrap">
+   <textarea id="src" placeholder="Dán văn bản tiếng Việt vào đây..."></textarea>
+   <div id="reader"></div>
+   <button id="jump" title="Cuộn về câu đang đọc">⤓ Về chỗ đang đọc</button>
   </div>
- </div>
- <div class="row save">
-  <b>Lưu mp3</b>
-  <label>tốc độ <input type="number" id="sspeed" min="0.5" max="2" step="0.05" value="1" style="width:70px"> x</label>
-  <input type="range" id="sslide" min="0.5" max="2" step="0.05" value="1" style="width:160px">
-  <button id="make" class="p">🎙 Tạo mp3</button>
-  <button id="save" disabled><span class="spin"></span><span id="savelbl">⬇ Tải xuống</span></button>
-  <span id="sst" class="sst"></span>
-  <audio id="apv" controls style="display:none;width:100%"></audio>
- </div>
-</div>
-<div class="bar"><div class="in">
+  <div class="bar"><div class="in">
  <div class="prog" id="prog" title="Xanh nhạt: đã tải · Xanh đậm: đã đọc · Bấm để tua"><div class="ld" id="ld"></div><div class="pl" id="pp"></div></div>
  <div class="pt"><span id="pt1">Chưa có văn bản</span><span id="pt2"></span></div>
  <button id="prev" title="Câu trước">⏮</button>
  <button id="load" title="Tải trước toàn bộ văn bản (không phát). Đang tải thì có vòng quay; bấm lần nữa để dừng tải."><span class="spin"></span><span id="loadlbl">⬇ Tải trước</span></button>
  <button id="play" class="p">▶ Đọc</button>
  <button id="next" title="Câu sau">⏭</button>
+ <div class="speed"><span>Tốc độ</span><input type="range" id="rate" min="0.5" max="2.5" step="0.05" value="1"><b id="rv">1.00x</b></div>
+ <div class="st" id="st">Sẵn sàng.</div>
+  </div></div>
+ </div>
+ <div class="side">
+  <div class="panel"><h2>Giọng &amp; tải</h2><div class="vgrid">
  <select id="voice"></select>
  <label title="Sắc thái giọng (cao độ, tốc độ nền)">Sắc thái <select id="tone"></select></label>
  <label title="Số luồng tải song song: nhiều hơn thì tải nhanh hơn, quá nhiều có thể bị dịch vụ chặn">Luồng <select id="conc"><option>1</option><option>2</option><option>4</option><option>6</option><option>8</option><option>12</option></select></label>
  <label title="Bắt đầu phát khi đã tải liên tục ~5 đoạn ở tốc độ 1x (nhân theo tốc độ phát): vừa đủ ≈ 4 · an toàn = 5 · rất an toàn ≈ 7">Đệm <select id="safe"><option value="1">vừa đủ</option><option value="1.3">an toàn</option><option value="1.8">rất an toàn</option></select></label>
- <div class="speed"><span>Tốc độ</span><input type="range" id="rate" min="0.5" max="2.5" step="0.05" value="1"><b id="rv">1.00x</b></div>
- <div class="st" id="st">Sẵn sàng.</div>
-</div></div>
+  </div></div>
+ <div class="row cfg">
+  <label><input type="checkbox" id="gdr"> <b>Phân biệt giọng nam / nữ</b></label>
+  <span class="hint">đầu dòng ghi tiền tố: <b id="plist"></b></span>
+  <div id="gbox" style="display:none;width:100%">
+   <div id="splist"></div>
+   <div class="g"><input id="newsp" maxlength="30" placeholder="Thêm tiền tố mới, ví dụ: Lan, ông Tư, kể chuyện"> <button id="addsp">+ Thêm</button> <button id="spexp" title="Lưu danh sách tiền tố + giọng mặc định ra file .json (để chép sang máy khác / đưa vào kho truyện)">⬇ Xuất</button> <button id="spimp" title="Nạp danh sách tiền tố từ file .json">⬆ Nhập</button><input type="file" id="spfile" accept=".json,application/json" style="display:none"> <span id="spmsg" class="spmsg"></span></div>
+   <div class="hint">Dòng không có tiền tố, hoặc ghi <code>(chung)</code> → dùng giọng mặc định ở mục “Giọng & tải” bên trên: <b id="dflt"></b></div>
+  </div>
+ </div>
+ <div class="row save">
+  <h2 style="width:100%;margin:0">Lưu mp3</h2>
+  <div class="bars"><label>tốc độ <input type="number" id="sspeed" min="0.5" max="2" step="0.05" value="1" style="width:70px"> x</label>
+   <input type="range" id="sslide" min="0.5" max="2" step="0.05" value="1" style="flex:1;min-width:120px"></div>
+  <div class="bars"><button id="make" class="p">🎙 Tạo mp3</button><button id="cancelmk" style="display:none">✕ Hủy</button>
+   <button id="save" disabled><span class="spin"></span><span id="savelbl">⬇ Tải xuống</span></button></div>
+  <span id="sst" class="sst"></span>
+  <audio id="apv" controls style="display:none;width:100%"></audio>
+ </div>
+
+ </div>
+</div>
 <script>
 const $=id=>document.getElementById(id);
 const AU=[new Audio(),new Audio()]; AU.forEach(a=>{ a.preservesPitch=true; a.preload='auto'; });
@@ -320,9 +345,28 @@ function canStart(i){
 }
 
 // ===== Phát =====
+// Bám theo câu đang đọc, nhưng KHÔNG giằng màn hình: người dùng tự cuộn mà làm câu đang đọc ra khỏi tầm nhìn
+// → ngừng bám theo, hiện nút "Về chỗ đang đọc". Bám lại khi bấm nút đó, bấm vào một câu, tua, hoặc tự cuộn lại tới câu đang đọc.
+let away=false, userScrollAt=0;
+const RD=()=>$('reader');
+['wheel','touchmove','pointerdown','keydown'].forEach(ev=>RD().addEventListener(ev,()=>{ userScrollAt=Date.now(); },{passive:true}));
+function curVisible(){ const e=spans[cur]; if(!e) return true; const r=RD().getBoundingClientRect(), b=e.getBoundingClientRect(); return b.bottom>r.top+6 && b.top<r.bottom-6; }
+function updJump(){ $('jump').style.display=(away&&spans.length&&!curVisible())?'block':'none'; }
+RD().addEventListener('scroll',()=>{ if(Date.now()-userScrollAt<900){ away=!curVisible(); } updJump(); },{passive:true});
+function followCur(force){
+  const r=RD(), e=spans[cur]; if(!e||r.style.display!=='block') return;
+  if(force) away=false;
+  if(!away){
+    const rb=r.getBoundingClientRect(), eb=e.getBoundingClientRect();
+    if(force || eb.bottom>rb.bottom-40 || eb.top<rb.top+10)       // chỉ cuộn khi câu sắp ra khỏi khung
+      r.scrollTo({top:r.scrollTop+(eb.top-rb.top)-rb.height*0.33,behavior:force?'auto':'smooth'});
+  }
+  updJump();
+}
+$('jump').onclick=()=>{ followCur(true); };
 function mark(){
   spans.forEach((s,i)=>{ s.classList.toggle('cur',i==cur); s.classList.toggle('done',i<cur); });
-  spans[cur]?.scrollIntoView({block:'center',behavior:'smooth'});
+  followCur(false);
 }
 function onTime(){                        // highlight từng câu trong đoạn theo tỉ lệ ký tự / thời lượng
   if(this!==audio||!playing||!audio.duration||!chunks[idx]) return;
@@ -358,6 +402,7 @@ function waitBuffer(i,my){
 }
 async function go(i,fresh=true,sent){
   if(i<0||i>=chunks.length){ stop(); idx=0; cur=0; mark(); st('Đã đọc xong.'); return; }
+  if(fresh) away=false;                      // người dùng chủ động bấm/tua → bám lại câu đọc
   const my=++gen; idx=i; base=i; cur=sent??chunks[i].a; mark(); needMul=fresh?1:0.5; loadOn=true;
   playing=true; $('play').textContent='⏸ Tạm dừng'; AU.forEach(a=>a.pause()); prepIdx=-1; pump();
   try{
@@ -409,7 +454,7 @@ function build(){
     if(hdr[i]){ const t=document.createElement('i'); t.className='tag'; t.textContent='['+(findSp(spk[i])?.name||spk[i])+'] '; t.style.color=colorOf(spk[i]); e.append(t); }
     e.append(document.createTextNode(s+' '));e.onclick=()=>go(chunkOf(i),true,i);$('reader').append(e);return e;});
   $('src').style.display='none'; $('reader').style.display='block'; $('edit').style.display='';
-  idx=0; cur=0; base=0;
+  idx=0; cur=0; base=0; away=false;
   return true;
 }
 // Tự tải: có văn bản mà 2 giây không bị sửa/xóa → dựng bản đọc và bắt đầu tải (giống bấm Tải trước)
@@ -484,14 +529,16 @@ $('make').onclick=async()=>{
     const r=await fetch('/api/export/start',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({segments:segments(),speed})});
     if(!r.ok) throw new Error('Không bắt đầu được ('+r.status+')');
-    const {id}=await r.json(); const t0=performance.now(); let diskPath=null;
+    const {id}=await r.json(); const t0=performance.now(); let diskPath=null, netErr=0;
+    $('cancelmk').style.display=''; $('cancelmk').onclick=()=>{ fetch('/api/export/cancel?id='+id).catch(()=>{}); sst('Đang hủy…'); };
     for(;;){
       await new Promise(r=>setTimeout(r,600));
-      const s=await (await fetch('/api/export/status?id='+id)).json();
+      let s; try{ s=await (await fetch('/api/export/status?id='+id)).json(); netErr=0; }
+      catch(e){ if(++netErr>10) throw new Error('Mất kết nối tới server'); continue; }
       if(s.err) throw new Error(s.err);
       const pct=s.total?Math.round(100*s.done/s.total):0;
       $('savelbl').textContent=s.total?`Đang tạo ${pct}%`:'Đang chuẩn bị…';
-      sst(s.total?`Đang tạo ${s.done}/${s.total} đoạn · ${fmt((performance.now()-t0)/1000)}`:'Đang chuẩn bị…');
+      sst(s.total?`Đang tạo ${s.done}/${s.total} đoạn · ${fmt((performance.now()-t0)/1000)}`+(s.retries?` · dịch vụ giọng đang lỗi, đã thử lại ${s.retries} lần (vẫn đang chạy)`:''):'Đang chuẩn bị…');
       if(s.ready){ diskPath=s.path; break; }
     }
     const blob=await (await fetch('/api/export/file?id='+id)).blob();
@@ -504,7 +551,7 @@ $('make').onclick=async()=>{
     sst(`Đã tạo xong (${speed}x, ${fmt((performance.now()-t0)/1000)}). Bấm “Tải xuống” để lưu.`+(diskPath?` Bản sao: ${diskPath}`:''));
     $('apv').src=url; $('apv').style.display='block';        // nghe thử ngay trong trang
   }catch(e){ resetSave(); sst('Lỗi: '+e.message); }
-  finally{ saving=false; $('make').disabled=false; $('save').classList.remove('busy'); }
+  finally{ saving=false; $('make').disabled=false; $('save').classList.remove('busy'); $('cancelmk').style.display='none'; }
 };
 
 // Bước 2: chỉ bấm được khi đã tạo xong — mở hộp thoại lưu hoặc tải về

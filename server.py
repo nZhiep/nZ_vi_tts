@@ -175,8 +175,11 @@ def split_chunks(text, maxc=240):
 # ---- Xuất mp3 theo tốc độ: chạy job nền, client hỏi tiến độ rồi tải file ----
 JOBS = {}
 EXPORT_MAXC, EXPORT_WORKERS = 500, 6     # xuất file không cần highlight → đoạn dài hơn, nhiều luồng hơn
+EXPORT_PASSES = 12          # số lượt thử cho MỖI đoạn trước khi bỏ cuộc (mỗi lượt đã gồm vài lần thử song song ở get_audio)
 def run_export(jid, segs, speed, maxc=None, workers=None):
-    """segs: [(text, voice, tone), ...] theo đúng thứ tự đọc; mỗi đoạn có giọng/sắc thái riêng."""
+    """segs: [(text, voice, tone), ...] theo đúng thứ tự đọc; mỗi đoạn có giọng/sắc thái riêng.
+    Dịch vụ edge-tts hay lỗi → mỗi đoạn được thử lại nhiều lượt (nghỉ tăng dần) thay vì làm hỏng cả công việc;
+    đoạn nào xong đã nằm trong cache nên tạo lại sẽ chạy tiếp từ chỗ dở."""
     from concurrent.futures import ThreadPoolExecutor
     job = JOBS[jid]; tasks = []
     for text, voice, tone in segs:
@@ -184,9 +187,23 @@ def run_export(jid, segs, speed, maxc=None, workers=None):
         for c in split_chunks(text, maxc or EXPORT_MAXC): tasks.append((c, voice, rate, pitch))
     job["total"] = len(tasks)
     def one(t):
-        b = get_audio(*t); job["done"] += 1; return b
+        last = None
+        for k in range(EXPORT_PASSES):
+            if job.get("cancel"): raise RuntimeError("Đã hủy")
+            try:
+                b = get_audio(*t); job["done"] += 1; return b
+            except Exception as e:
+                last = e; job["retries"] += 1; job["last_err"] = str(e)[:100]
+                time.sleep(min(1.5 + 1.5 * k, 12))
+        raise RuntimeError(f"Một đoạn không tải được sau {EXPORT_PASSES} lượt thử ({last}). Các đoạn đã xong được giữ lại — bấm Tạo mp3 để chạy tiếp.")
     try:
-        with ThreadPoolExecutor(workers or EXPORT_WORKERS) as ex: data = b"".join(ex.map(one, tasks))
+        with ThreadPoolExecutor(workers or EXPORT_WORKERS) as ex:
+            futs = [ex.submit(one, t) for t in tasks]
+            try: data = b"".join(f.result() for f in futs)
+            except Exception:
+                job["cancel"] = True                      # dừng các đoạn còn lại
+                for f in futs: f.cancel()
+                raise
         out = ROOT / "output"; out.mkdir(exist_ok=True)       # bản sao trên đĩa, luôn lấy được kể cả khi trình duyệt lưu lỗi
         path = out / f"docviet_{jid}_{speed}x.mp3"; path.write_bytes(data)
         job["path"] = str(path); job["data"] = data
@@ -209,7 +226,7 @@ class H(BaseHTTPRequestHandler):
         if not segs or not 0.5 <= speed <= 2.0 or any(v not in VOICES or t not in TONES for _, v, t in segs):
             return self.send(400, b"bad params", "text/plain")
         import threading, uuid
-        jid = uuid.uuid4().hex[:12]; JOBS[jid] = {"done": 0, "total": 0, "data": None, "err": None}
+        jid = uuid.uuid4().hex[:12]; JOBS[jid] = {"done": 0, "total": 0, "data": None, "err": None, "retries": 0, "last_err": "", "cancel": False}
         threading.Thread(target=run_export, args=(jid, segs, speed), daemon=True).start()
         self.send(200, json.dumps({"id": jid}).encode(), "application/json")
     def send(self, code, body, ctype):
@@ -230,12 +247,17 @@ class H(BaseHTTPRequestHandler):
             if not text or voice not in VOICES or tone not in TONES: return self.send(400, b"bad request", "text/plain")
             try: return self.send(200, get_audio(text, voice, *tone_params(tone), raw=raw), "audio/mpeg")
             except Exception as e: return self.send(502, str(e).encode(), "text/plain")
+        if u.path == "/api/export/cancel":
+            job = JOBS.get(parse_qs(u.query).get("id", [""])[0])
+            if job: job["cancel"] = True
+            return self.send(200, b"ok", "text/plain")
         if u.path in ("/api/export/status", "/api/export/file"):
             job = JOBS.get(parse_qs(u.query).get("id", [""])[0])
             if not job: return self.send(404, b"no job", "text/plain")
             if u.path.endswith("status"):
                 return self.send(200, json.dumps({"done": job["done"], "total": job["total"],
-                                                  "ready": job["data"] is not None, "err": job["err"], "path": job.get("path")}).encode(), "application/json")
+                                                  "ready": job["data"] is not None, "err": job["err"], "path": job.get("path"),
+                                                  "retries": job.get("retries", 0), "last_err": job.get("last_err", "")}).encode(), "application/json")
             if job["data"] is None: return self.send(409, b"not ready", "text/plain")
             return self.send(200, job["data"], "audio/mpeg")
         self.send(404, b"not found", "text/plain")
