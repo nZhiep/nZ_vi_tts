@@ -1,6 +1,6 @@
 # Tiến trình phát triển – Đọc Việt
 
-Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
+Cập nhật: 2026-12-09 (giao diện PC 2 cột, sửa tạo mp3, nút Xóa không hỏi lại)
 
 ## Đã xong
 - App web local (stdlib http.server + 1 file HTML): đọc, tốc độ 0.5–2.5x, thanh tiến độ (đã tải/đã đọc, bấm để tua), nền xanh đoạn đã tải.
@@ -34,6 +34,7 @@ Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
 ## Đã sửa: giao diện PC + tạo mp3 (2026-12-09)
 - **Tạo mp3 tự ngắt, không tới 100%:** nguyên nhân là một đoạn hết vòng thử thì hủy cả công việc; dịch vụ giọng Việt hay lỗi nên văn bản vài chục đoạn gần như chắc chắn dính. Giờ mỗi đoạn thử tối đa 12 lượt (nghỉ tăng dần), giao diện hiện "đã thử lại n lần (vẫn đang chạy)", có nút ✕ Hủy, chịu mất kết nối ngắn khi hỏi tiến độ; đoạn đã xong nằm sẵn trong cache nên tạo lại sẽ chạy tiếp. Thử thật: 3.415 ký tự / 8 đoạn / 66 s, file 176 s hợp lệ.
 - **Bố cục PC hai cột** (rộng tới 1800 px): trái là khung đọc (tự cuộn) + thanh phát luôn ở dưới; phải là bảng điều khiển (Giọng & tải, Tiền tố, Lưu mp3) cuộn riêng, luôn thấy — hết cảnh phải kéo cuối trang mới bấm được và nút Lưu bị thanh phát che. Dưới 1000 px tự xếp một cột.
+- **Nút 🗑 Xóa hết** xóa ngay, không hộp thoại xác nhận (theo yêu cầu); không hoàn tác được.
 - **Hết giằng màn hình khi đang đọc:** chỉ tự cuộn khi câu đọc sắp ra khỏi khung; người dùng tự cuộn làm câu đọc ra khỏi tầm nhìn thì ngừng bám theo và hiện nút "⤓ Về chỗ đang đọc" (bấm nút, bấm một câu, hoặc tua thì bám lại).
 
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
@@ -49,7 +50,9 @@ Cập nhật: 2026-12-08 (đã thêm mục thử đổi giọng)
 - Báo cáo "file mp3 lưu không nghe được": chưa tái hiện; server đã kiểm tra file ghi ra hợp lệ, có nghe thử trước khi tải.
 - Cài đặt trình duyệt (tiền tố, giọng, tốc độ) không đi theo thư mục khi chuyển máy.
 
-## Hướng tiếp
+## Hướng tiếp / việc còn mở
+- Chưa kiểm tra giao diện < 1000 px (xếp 1 cột) và chưa nghe thử một lượt đọc dài thật sau khi đổi bố cục.
+- Ý đã bàn, **chưa được duyệt**: "tải theo tốc độ nghe" — dùng chung các đoạn đã tải làm file mp3 (tải với `rate` edge = tốc độ chọn, phát với playbackRate tương đối; thống nhất cỡ đoạn 240 vs 500; tốc độ file chốt lúc tải).
+- Có thể thêm nút "↶ Hoàn tác" vài giây sau khi Xóa hết.
 - Cho CLI/MCP hỗ trợ tiền tố giọng.
-- Nút xuất/nhập cài đặt (JSON) để chuyển giữa máy.
-- Thử engine khác (giọng vùng miền) nếu cần.
+- Thử engine khác (giọng vùng miền) nếu cần; đổi giọng trên máy RTX 5060 (xem docs/THIET-KE-VOICE.md mục 5).
