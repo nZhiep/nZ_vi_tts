@@ -492,7 +492,6 @@ $('edit').onclick=()=>{ stop(); loadOn=false; AU.forEach(a=>a.removeAttribute('s
   sents=[];spk=[];hdr=[];lin=[];chunks=[];idx=0;cur=0; resetLoad(); $('ld').style.width=$('pp').style.width='0'; $('pt1').textContent='Chưa có văn bản'; $('pt2').textContent=''; };
 // ===== Xóa hết =====
 $('clear').onclick=()=>{
-  if($('src').value.trim().length>200 && !confirm('Xóa toàn bộ văn bản?')) return;
   $('edit').click(); $('src').value=''; $('file').value=''; $('src').focus(); st('Đã xóa văn bản.');
 };
 
