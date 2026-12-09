@@ -37,6 +37,11 @@ Cập nhật: 2026-12-09 (giao diện PC 2 cột, sửa tạo mp3, nút Xóa kh�
 - **Nút 🗑 Xóa hết** xóa ngay, không hộp thoại xác nhận (theo yêu cầu); không hoàn tác được.
 - **Hết giằng màn hình khi đang đọc:** chỉ tự cuộn khi câu đọc sắp ra khỏi khung; người dùng tự cuộn làm câu đọc ra khỏi tầm nhìn thì ngừng bám theo và hiện nút "⤓ Về chỗ đang đọc" (bấm nút, bấm một câu, hoặc tua thì bám lại).
 
+## Đã làm: định dạng file tiền tố v2 (2026-12-09)
+- Cấu trúc `heads[{name,voice,tone}]` + `defaults` + `enabled`, voice viết ngắn `nam`/`nu`; mô tả ở `docs/DINH-DANG-TIEN-TO.md`, mẫu `samples/tien-to-mau.json`. Nút Xuất ghi v2; nút Nhập vẫn đọc v1 cũ.
+- Nhập = **thêm vào** danh sách hiện có (trùng tên thì cập nhật theo file); không có tuỳ chọn thay toàn bộ (muốn làm lại thì xóa ✕ trước). Mục sai bị bỏ qua và báo lý do từng mục.
+- Đã thử trong trình duyệt: file mẫu, trùng tên, mục sai, file v1, file rỗng/không phải JSON.
+
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
 - Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.

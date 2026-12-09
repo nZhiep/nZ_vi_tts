@@ -95,7 +95,7 @@ button:disabled{cursor:not-allowed;opacity:.65}
   <span class="hint">đầu dòng ghi tiền tố: <b id="plist"></b></span>
   <div id="gbox" style="display:none;width:100%">
    <div id="splist"></div>
-   <div class="g"><input id="newsp" maxlength="30" placeholder="Thêm tiền tố mới, ví dụ: Lan, ông Tư, kể chuyện"> <button id="addsp">+ Thêm</button> <button id="spexp" title="Lưu danh sách tiền tố + giọng mặc định ra file .json (để chép sang máy khác / đưa vào kho truyện)">⬇ Xuất</button> <button id="spimp" title="Nạp danh sách tiền tố từ file .json">⬆ Nhập</button><input type="file" id="spfile" accept=".json,application/json" style="display:none"> <span id="spmsg" class="spmsg"></span></div>
+   <div class="g"><input id="newsp" maxlength="30" placeholder="Thêm tiền tố mới, ví dụ: Lan, ông Tư, kể chuyện"> <button id="addsp">+ Thêm</button> <button id="spexp" title="Lưu danh sách tiền tố + giọng mặc định ra file .json (để chép sang máy khác / đưa vào kho truyện)">⬇ Xuất</button> <button id="spimp" title="Chọn file .json để nạp tiền tố (cấu trúc: docs/DINH-DANG-TIEN-TO.md). Thêm vào danh sách hiện có, trùng tên thì cập nhật.">⬆ Nhập</button><input type="file" id="spfile" accept=".json,application/json" style="display:none"> <span id="spmsg" class="spmsg"></span></div>
    <div class="hint">Dòng không có tiền tố, hoặc ghi <code>(chung)</code> → dùng giọng mặc định ở mục “Giọng & tải” bên trên: <b id="dflt"></b></div>
   </div>
  </div>
@@ -185,7 +185,9 @@ $('addsp').onclick=()=>{
 };
 // Xuất / nhập cài đặt tiền tố (cài đặt nằm trong trình duyệt nên không đi theo thư mục dự án)
 $('spexp').onclick=()=>{
-  const data={app:'doc-viet',version:1,speakers:{on:gdrOn(),list:SP.map(x=>({name:x.name,voice:x.voice,tone:x.tone}))},defaults:{voice:$('voice').value,tone:$('tone').value}};
+  // định dạng v2 (xem docs/DINH-DANG-TIEN-TO.md): voice ghi ngắn nam/nu khi là 2 giọng có sẵn
+  const shortV=v=>/NamMinh/.test(v)?'nam':/HoaiMy/.test(v)?'nu':v;
+  const data={app:'doc-viet',type:'tien-to',version:2,enabled:gdrOn(),heads:SP.map(x=>({name:x.name,voice:shortV(x.voice),tone:x.tone})),defaults:{voice:shortV($('voice').value),tone:$('tone').value}};
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   a.download='doc-viet-tien-to.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
   spMsg('Đã xuất '+SP.length+' tiền tố.');
@@ -194,19 +196,33 @@ $('spimp').onclick=()=>$('spfile').click();
 $('spfile').onchange=async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f) return;
   try{
-    const d=JSON.parse(await f.text()), L=(d.speakers&&d.speakers.list)||d.list;
-    if(!Array.isArray(L)) throw new Error('thiếu danh sách tiền tố');
+    // chấp nhận v2 (heads) và v1 cũ (speakers.list / list)
+    const d=JSON.parse(await f.text()), L=Array.isArray(d.heads)?d.heads:(d.speakers&&d.speakers.list)||d.list;
+    if(!Array.isArray(L)) throw new Error('thiếu mảng "heads" (danh sách tiền tố)');
+    // voice: ID đầy đủ hoặc viết ngắn nam / nu (nữ); tone: không phân biệt hoa thường
+    const voiceKey=v=>{ if(typeof v!=='string') return null; if(VOICES_MAP[v]) return v; const k=norm(v); return Object.keys(VOICES_MAP).find(id=>k==='nam'?/NamMinh/.test(id):k==='nữ'?/HoaiMy/.test(id):false)||null; };
+    const toneKey=t=>{ if(typeof t!=='string') return null; const k=t.trim().toLowerCase(); return TONES_MAP[k]?k:null; };
     const ok=[], bad=[];
-    for(const x of L){
-      if(x&&typeof x.name==='string'&&x.name.trim()&&x.name.length<=30&&!/[\(\)\[\]（）]/.test(x.name)&&VOICES_MAP[x.voice]&&TONES_MAP[x.tone]&&norm(x.name)!=='chung'&&!ok.some(y=>norm(y.name)===norm(x.name))) ok.push({name:x.name.trim(),voice:x.voice,tone:x.tone});
-      else bad.push(x&&x.name||'?');
-    }
-    if(!ok.length) throw new Error('không có tiền tố hợp lệ');
-    SP=ok;
-    if(d.defaults){ if(VOICES_MAP[d.defaults.voice]) $('voice').value=d.defaults.voice; if(TONES_MAP[d.defaults.tone]) $('tone').value=d.defaults.tone; localStorage.voice=$('voice').value; localStorage.tone=$('tone').value; }
-    const on=d.speakers?d.speakers.on:d.on; $('gdr').checked=on===undefined?true:!!on;
+    L.forEach((x,i)=>{
+      const nm=x&&typeof x.name==='string'?x.name.trim():'', lab=nm||('mục #'+(i+1));
+      const v=x&&voiceKey(x.voice), t=x&&toneKey(x.tone);
+      let why='';
+      if(!nm) why='thiếu name';
+      else if(nm.length>30||/[\(\)\[\]（）]/.test(nm)) why='name dài quá 30 ký tự hoặc có dấu ngoặc';
+      else if(norm(nm)==='chung') why='“chung” là tên có sẵn';
+      else if(!v) why='voice sai (dùng nam / nu)';
+      else if(!t) why='tone sai (goc, tram, ratram, cao, ratcao, am)';
+      else if(ok.some(y=>norm(y.name)===norm(nm))) why='trùng tên trong file';
+      if(why) bad.push(lab+': '+why); else ok.push({name:nm,voice:v,tone:t});
+    });
+    if(!ok.length) throw new Error('không có tiền tố hợp lệ'+(bad.length?' ('+bad[0]+')':''));
+    let added=0, updated=0;
+    for(const x of ok){ const cur=findSp(x.name); if(cur){ cur.name=x.name; cur.voice=x.voice; cur.tone=x.tone; updated++; } else { SP.push(x); added++; } }
+    const df=d.defaults;
+    if(df){ const dv=voiceKey(df.voice), dt=toneKey(df.tone); if(dv) $('voice').value=dv; if(dt) $('tone').value=dt; localStorage.voice=$('voice').value; localStorage.tone=$('tone').value; }
+    const on=d.enabled!==undefined?d.enabled:d.speakers?d.speakers.on:d.on; $('gdr').checked=on===undefined?true:!!on;
     renderSp(); spChanged(true);
-    spMsg('Đã nhập '+ok.length+' tiền tố'+(bad.length?' · bỏ qua '+bad.length+' mục không hợp lệ ('+bad.slice(0,3).join(', ')+')':'')+'.');
+    spMsg('Đã thêm '+added+' tiền tố'+(updated?', cập nhật '+updated:'')+(bad.length?' · bỏ qua '+bad.length+' mục: '+bad.slice(0,3).join('; ')+(bad.length>3?'…':''):'')+'.');
   }catch(err){ spMsg('Không nhập được: '+err.message); }
 };
 $('newsp').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('addsp').click(); } });

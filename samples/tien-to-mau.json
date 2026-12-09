@@ -1,0 +1,13 @@
+{
+  "app": "doc-viet",
+  "type": "tien-to",
+  "version": 2,
+  "enabled": true,
+  "heads": [
+    { "name": "kể chuyện", "voice": "nam", "tone": "am" },
+    { "name": "Lan",       "voice": "nu",  "tone": "goc" },
+    { "name": "ông Tư",    "voice": "nam", "tone": "tram" },
+    { "name": "bé Mai",    "voice": "nu",  "tone": "ratcao" }
+  ],
+  "defaults": { "voice": "nu", "tone": "goc" }
+}
