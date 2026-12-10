@@ -107,4 +107,14 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        traceback.print_exc()                              # chạy ẩn (pythonw): lỗi vào data/app.log
+        try:
+            import ctypes; ctypes.windll.user32.MessageBoxW(0, "Đọc Việt không mở được.\nXem chi tiết ở data\\app.log", "Đọc Việt", 0x10)
+        except Exception: pass
+        sys.exit(1)

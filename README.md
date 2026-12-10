@@ -7,7 +7,7 @@ Dùng giọng edge-tts (Microsoft Neural: Hoài My – nữ, Nam Minh – nam). 
 1. Cài Python 3.10+ từ https://www.python.org/downloads/ (tick **Add python.exe to PATH**).
 2. Giải nén thư mục `vi-tts` ở bất kỳ đâu.
 3. (Tuỳ chọn, dùng với Claude) bấm đúp `install.bat`: tự cài thư viện thiếu, cài skill `doc-viet` và đăng ký MCP server cho Claude Desktop. Sau đó **thoát hẳn Claude Desktop rồi mở lại**.
-4. Bấm đúp `start.bat` → mở **cửa sổ app Đọc Việt** (pywebview; lần đầu tự cài). Nếu máy không có WebView2 thì tự mở bằng trình duyệt tại http://127.0.0.1:8765. Mở lại app khi bản cũ đang chạy thì bản mới tự thay bản cũ.
+4. Bấm đúp **`Doc Viet.lnk`** (tạo bằng `powershell -ExecutionPolicy Bypass -File make_shortcut.ps1`, thêm `-Desktop` để tạo ra Desktop; có icon, không hiện console) hoặc `start.bat` → mở **cửa sổ app Đọc Việt** (pywebview; lần đầu tự cài). Nếu máy không có WebView2 thì tự mở bằng trình duyệt tại http://127.0.0.1:8765. Mở lại app khi bản cũ đang chạy thì bản mới tự thay bản cũ.
    - Dùng trình duyệt thay cửa sổ: `py app.py --browser`. Chạy thẳng server: `py server.py`.
 
 Thư viện thiếu (edge-tts, miniaudio, lameenc, pywebview, mcp) **tự được cài** ở lần chạy đầu (`deps.py`); nếu thất bại sẽ in lệnh pip để chạy tay: `py -m pip install -r requirements.txt`.
