@@ -29,6 +29,14 @@ textarea{flex:1;min-height:0;width:100%;padding:14px;font:inherit;font-size:17px
 #reader span.rtr{background:#fde0dc}                   /* lỗi, đang thử lại */
 #reader span.cur{background:#ffd966}
 #reader span.done{color:#888}
+#reader span.sk{opacity:.4;font-style:italic;text-decoration:line-through;text-decoration-color:#bbb}   /* câu chỉ có ký hiệu: không đọc */
+#dict .g{display:flex;gap:8px;align-items:center;margin:6px 0}
+#dict input:not([type=checkbox]):not([type=file]){font:inherit;padding:5px 8px;border:1px solid #bbb;border-radius:6px;flex:1;min-width:0}
+.drow{display:flex;gap:6px;align-items:center;margin:5px 0;flex-wrap:wrap}
+.drow input[type=text]{flex:1;min-width:90px}
+.drow label{font-size:12px;color:#555;white-space:nowrap}
+.drow button{padding:3px 8px}
+#dout{background:#f4f6fb;border-radius:6px;padding:6px 8px;min-height:1.6em;word-break:break-word}
 .bar{flex:none;background:#fff;border:1px solid #ddd;border-radius:10px;padding:10px 16px 12px}
 .bar .in{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
 button,select{font:inherit;padding:7px 14px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer}
@@ -99,6 +107,17 @@ button:disabled{cursor:not-allowed;opacity:.65}
    <div class="hint">Dòng không có tiền tố, hoặc ghi <code>(chung)</code> → dùng giọng mặc định ở mục “Giọng & tải” bên trên: <b id="dflt"></b></div>
   </div>
  </div>
+ <div class="panel" id="dict">
+  <h2>Từ điển đọc</h2>
+  <label class="hint" style="display:block"><input type="checkbox" id="dskip"> Bỏ qua câu chỉ có ký hiệu, không có chữ/số (như <code>+-\\\</code>, <code>***</code>, <code>...</code>)</label>
+  <details style="margin:8px 0"><summary class="hint" style="cursor:pointer">Chuẩn hóa dựng sẵn — bật/tắt từng nhóm</summary><div id="dbuilt"></div></details>
+  <div class="hint" style="margin:6px 0 2px">Luật của bạn — chạy trước bộ dựng sẵn, từ trên xuống. <code>regex</code>: dùng biểu thức chính quy (<code>\1</code> = nhóm 1) · <code>Aa</code>: phân biệt hoa/thường · <code>từ</code>: chỉ khớp nguyên từ.</div>
+  <div id="drules"></div>
+  <div class="g"><input id="dfind" placeholder="Tìm, ví dụ: 500/500"> <span>→</span> <input id="drep" placeholder="Đọc thành, ví dụ: 500 trên 500"> <button id="dadd">+ Thêm</button></div>
+  <div class="g"><input id="dtest" placeholder="Gõ thử một câu để xem bản sẽ đọc…"></div>
+  <div id="dout" class="hint"></div>
+  <div class="g"><button id="dexp" title="Lưu từ điển ra file .json (docs/DINH-DANG-TU-DIEN.md)">⬇ Xuất</button> <button id="dimp" title="Nạp luật từ file .json: thêm vào danh sách hiện có, trùng thì cập nhật">⬆ Nhập</button><input type="file" id="dfile" accept=".json,application/json" style="display:none"> <span id="dmsg" class="spmsg"></span></div>
+ </div>
  <div class="row save">
   <h2 style="width:100%;margin:0">Lưu mp3</h2>
   <div class="bars"><label>tốc độ <input type="number" id="sspeed" min="0.5" max="2" step="0.05" value="1" style="width:70px"> x</label>
@@ -113,27 +132,43 @@ button:disabled{cursor:not-allowed;opacity:.65}
 </div>
 <script>
 const $=id=>document.getElementById(id);
+// Cài đặt (giọng, tốc độ, tiền tố…) lưu ở server: data/settings.json — đi theo thư mục app, không kẹt trong trình duyệt.
+// Lần đầu (file còn trống) tự chép cài đặt cũ từ localStorage của trình duyệt sang. Server cũ chưa có API → dùng localStorage như trước.
+const LS=(()=>{
+  let d={}, timer=null, loaded=false;
+  try{ const x=new XMLHttpRequest(); x.open('GET','/api/settings',false); x.send(); if(x.status===200){ d=JSON.parse(x.responseText)||{}; loaded=true; } }catch(e){}
+  window.flushSettings=()=>{};                          // ghi ngay (không chờ 0,3 s); bản localStorage tự ghi sẵn
+  if(!loaded) return localStorage;
+  const push=()=>{ timer=null; fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d),keepalive:true}).catch(()=>{}); };
+  const save=()=>{ clearTimeout(timer); timer=setTimeout(push,300); };
+  window.flushSettings=()=>{ if(timer){ clearTimeout(timer); push(); } };
+  addEventListener('pagehide',()=>window.flushSettings());      // đóng cửa sổ/tải lại: ghi nốt phần đang chờ
+  if(!Object.keys(d).length){ try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); d[k]=localStorage.getItem(k); } if(Object.keys(d).length) save(); }catch(e){} }
+  return new Proxy(d,{ get:(t,k)=>t[k], set:(t,k,v)=>{ t[k]=String(v); save(); return true; }, deleteProperty:(t,k)=>{ delete t[k]; save(); return true; } });
+})();
 const AU=[new Audio(),new Audio()]; AU.forEach(a=>{ a.preservesPitch=true; a.preload='auto'; });
 let audio=AU[0], nextEl=AU[1], prepIdx=-1;      // 2 phần tử audio: đang phát + đã nạp sẵn đoạn kế tiếp
 const st=m=>$('st').textContent=m;
 
 // ===== Trạng thái =====
+let SK=[];                                   // SK[i]=true: câu i chỉ có ký hiệu (sau luật thay thế) → hiện mờ, không gửi TTS, không tính thời lượng
+const el=i=>SK[i]?0:sents[i].length;         // độ dài "thật" của câu để chia tỉ lệ thời gian
 let sents=[], spk=[], hdr=[], lin=[], chunks=[], pre=[], total=0;   // spk: người nói từng câu (nam/nu/chung), hdr: câu đầu dòng có tiền tố     // câu, đoạn gửi TTS, ký tự cộng dồn, tổng ký tự
 let idx=0, cur=0, playing=false, spans=[], gen=0, buildId=0;
 let state=[], urls=[], tries=[], durs=[];     // mỗi đoạn: 0 chưa tải · 1 đang tải · 2 xong · 3 lỗi · 4 chờ thử lại
 let samples=[], active=0, base=0, lastErr='';
-let CONC=+(localStorage.conc||6);             // số luồng gọi API song song
+let CONC=+(LS.conc||6);             // số luồng gọi API song song
 const MAXC=240, SHORT=300;
 let baseCps=14;                               // ký tự/giây đọc ở 1.0x (tự đo lại từ audio thật)
-let safe=+(localStorage.safe||1.3);
+let safe=+(LS.safe||1.3);
 
 // ===== Cài đặt UI =====
-$('rate').value=localStorage.rate||1;
-function setRate(){const r=+$('rate').value; AU.forEach(a=>{a.defaultPlaybackRate=r; a.playbackRate=r;}); $('rv').textContent=r.toFixed(2)+'x'; localStorage.rate=r;}
+$('rate').value=LS.rate||1;
+function setRate(){const r=+$('rate').value; AU.forEach(a=>{a.defaultPlaybackRate=r; a.playbackRate=r;}); $('rv').textContent=r.toFixed(2)+'x'; LS.rate=r;}
 $('rate').oninput=setRate; setRate();
 $('safe').value=String(safe); if(!$('safe').value) $('safe').value='1.3';
-$('conc').value=CONC; $('conc').onchange=()=>{CONC=+$('conc').value; cc=CONC; localStorage.conc=CONC; pump();};
-$('safe').onchange=()=>{safe=+$('safe').value; localStorage.safe=safe;};
+$('conc').value=CONC; $('conc').onchange=()=>{CONC=+$('conc').value; cc=CONC; LS.conc=CONC; pump();};
+$('safe').onchange=()=>{safe=+$('safe').value; LS.safe=safe;};
 const sel=id=>{ const o=$(id).selectedOptions[0]; return o?o.textContent:''; };
 function dfltLabel(){ $('dflt').textContent=sel('voice')+' · '+sel('tone'); }
 const gdrOn=()=>$('gdr').checked;
@@ -146,7 +181,7 @@ const colorOf=n=>{ let h=0; for(const c of norm(n)) h=(h*31+c.charCodeAt(0))%360
 const spMsg=m=>$('spmsg').textContent=m;
 function hintList(){ $('plist').textContent=SP.map(x=>'('+x.name+')').concat('(chung)').join('  '); }
 function saveSp(){
-  localStorage.speakers=JSON.stringify({on:gdrOn(),list:SP});
+  LS.speakers=JSON.stringify({on:gdrOn(),list:SP});
   $('gbox').style.display=gdrOn()?'block':'none'; dfltLabel(); hintList(); invalidate();
 }
 // giọng cho từng người nói; không có tiền tố / (chung) / chưa bật → giọng mặc định ở thanh dưới
@@ -219,14 +254,14 @@ $('spfile').onchange=async e=>{
     let added=0, updated=0;
     for(const x of ok){ const cur=findSp(x.name); if(cur){ cur.name=x.name; cur.voice=x.voice; cur.tone=x.tone; updated++; } else { SP.push(x); added++; } }
     const df=d.defaults;
-    if(df){ const dv=voiceKey(df.voice), dt=toneKey(df.tone); if(dv) $('voice').value=dv; if(dt) $('tone').value=dt; localStorage.voice=$('voice').value; localStorage.tone=$('tone').value; }
+    if(df){ const dv=voiceKey(df.voice), dt=toneKey(df.tone); if(dv) $('voice').value=dv; if(dt) $('tone').value=dt; LS.voice=$('voice').value; LS.tone=$('tone').value; }
     const on=d.enabled!==undefined?d.enabled:d.speakers?d.speakers.on:d.on; $('gdr').checked=on===undefined?true:!!on;
-    renderSp(); spChanged(true);
-    spMsg('Đã thêm '+added+' tiền tố'+(updated?', cập nhật '+updated:'')+(bad.length?' · bỏ qua '+bad.length+' mục: '+bad.slice(0,3).join('; ')+(bad.length>3?'…':''):'')+'.');
+    renderSp(); spChanged(true); flushSettings();       // nhập xong là lưu luôn làm mặc định, mở lại không phải nhập lại
+    spMsg('Đã thêm '+added+' tiền tố'+(updated?', cập nhật '+updated:'')+(bad.length?' · bỏ qua '+bad.length+' mục: '+bad.slice(0,3).join('; ')+(bad.length>3?'…':''):'')+' · đã lưu làm mặc định.');
   }catch(err){ spMsg('Không nhập được: '+err.message); }
 };
 $('newsp').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('addsp').click(); } });
-const voiceChanged=()=>{ localStorage.voice=$('voice').value; localStorage.tone=$('tone').value; saveSp(); if(chunks.length){ resetLoad(); pump(); if(playing) go(idx); } };
+const voiceChanged=()=>{ LS.voice=$('voice').value; LS.tone=$('tone').value; saveSp(); if(chunks.length){ resetLoad(); pump(); if(playing) go(idx); } };
 $('voice').onchange=voiceChanged; $('tone').onchange=voiceChanged;
 $('gdr').onchange=()=>{ saveSp(); if(sents.length){ stop(); build(); st('Đã đổi chế độ phân biệt giọng — đọc lại từ đầu.'); } };
 (async()=>{
@@ -234,10 +269,10 @@ $('gdr').onchange=()=>{ saveSp(); if(sents.length){ stop(); build(); st('Đã đ
   VOICES_MAP=V; TONES_MAP=T;
   for(const k in V) $('voice').add(new Option(V[k],k));
   for(const k in T) $('tone').add(new Option(T[k],k));
-  $('voice').value=localStorage.voice||Object.keys(V)[0]; $('tone').value=localStorage.tone||'goc';
-  let G={}; try{ G=JSON.parse(localStorage.speakers||'null')||{}; }catch(e){}
+  $('voice').value=LS.voice||Object.keys(V)[0]; $('tone').value=LS.tone||'goc';
+  let G={}; try{ G=JSON.parse(LS.speakers||'null')||{}; }catch(e){}
   if(!G.list){                                           // lần đầu (hoặc nâng cấp từ bản cũ): nam + nữ có sẵn
-    let O={}; try{ O=JSON.parse(localStorage.gender||'{}'); }catch(e){}
+    let O={}; try{ O=JSON.parse(LS.gender||'{}'); }catch(e){}
     G={on:O.on,list:[{name:'nam',voice:O.vm||'vi-VN-NamMinhNeural',tone:O.tm||'goc'},{name:'nữ',voice:O.vf||'vi-VN-HoaiMyNeural',tone:O.tf||'goc'}]};
   }
   SP=G.list.filter(x=>x&&x.name&&V[x.voice]&&T[x.tone]);
@@ -280,15 +315,18 @@ function parse(text){
 // Văn bản ngắn (<=SHORT ký tự): 1 đoạn duy nhất, đọc luôn. Đổi người nói thì luôn tách đoạn mới.
 // Dài: đoạn đầu 1 câu (ra tiếng sớm), các đoạn sau gộp tới ~MAXC ký tự.
 function makeChunks(){
-  chunks=[]; pre=[]; let n=0; for(const s of sents){ pre.push(n); n+=s.length+1; } total=n;
-  const short=total<=SHORT; let a=0,len=0;
+  chunks=[]; pre=[]; let n=0; for(let i=0;i<sents.length;i++){ pre.push(n); if(!SK[i]) n+=sents[i].length+1; } total=n;
+  // Câu bỏ qua (SK) vẫn nằm trong dãy câu của đoạn (để hiện/nhảy qua) nhưng không vào text gửi TTS, không tách đoạn, không tính độ dài.
+  const short=total<=SHORT; let a=0,len=0,csp=null;
   for(let i=0;i<sents.length;i++){
+    if(SK[i]) continue;
     const limit=short?Infinity:(chunks.length===0?1:MAXC);
-    if(i>a && (spk[i]!==spk[a] || len+sents[i].length>limit)){ chunks.push({a,b:i-1,sp:spk[a]}); a=i; len=0; }
+    if(len>0 && (spk[i]!==csp || len+sents[i].length>limit)){ chunks.push({a,b:i-1,sp:csp}); a=i; len=0; csp=null; }
+    if(csp===null) csp=spk[i];
     len+=sents[i].length+1;
   }
-  chunks.push({a,b:sents.length-1,sp:spk[a]});
-  for(const c of chunks){ c.text=sents.slice(c.a,c.b+1).join(' '); c.n=c.text.length+1; }
+  chunks.push({a,b:sents.length-1,sp:csp});
+  for(const c of chunks){ c.text=sents.slice(c.a,c.b+1).filter((_,j)=>!SK[c.a+j]).join(' '); c.n=c.text.length+1; }
 }
 const chunkOf=s=>chunks.findIndex(c=>s>=c.a&&s<=c.b);
 
@@ -386,9 +424,9 @@ function mark(){
 }
 function onTime(){                        // highlight từng câu trong đoạn theo tỉ lệ ký tự / thời lượng
   if(this!==audio||!playing||!audio.duration||!chunks[idx]) return;
-  const c=chunks[idx], tot=sents.slice(c.a,c.b+1).reduce((n,s)=>n+s.length,0);
+  const c=chunks[idx]; let tot=0; for(let k=c.a;k<=c.b;k++) tot+=el(k);
   let f=audio.currentTime/audio.duration*tot, s=c.a;
-  while(s<c.b && f>=sents[s].length){ f-=sents[s].length; s++; }
+  while(s<c.b && f>=el(s)){ f-=el(s); s++; }
   if(s!==cur){ cur=s; mark(); }
 }
 // nạp sẵn đoạn kế tiếp vào phần tử còn lại để chuyển đoạn tức thì
@@ -451,7 +489,8 @@ function ui(){
     for(let s=c.a;s<=c.b;s++){ const e=spans[s]; if(!e) continue; e.classList.toggle('ld',on); e.classList.toggle('ldg',ing); e.classList.toggle('rtr',rt); } });   // xanh: đã tải · gạch xanh: đang tải · hồng: lỗi/thử lại
   const head=chunks.findIndex((c,k)=>k>=idx&&state[k]!==2);
   const wait=(buffering&&head>=0)?` · chờ đoạn ${head+1}`+(tries[head]?` (thử lại ${tries[head]}/${MAX_TRIES})`:state[head]===1?` (${Math.round((performance.now()-(t0s[head]||0))/1000)}s)`:''):'';
-  $('pt1').textContent=`Đã tải ${Math.round(100*loaded/total)}% · Đã đọc ${Math.round(100*pos/total)}%`+(buffering?` · đang đệm ${contig(idx).n}/${needChunks(idx)} đoạn`+wait:'');
+  const nSk=SK.filter(Boolean).length;
+  $('pt1').textContent=`Đã tải ${Math.round(100*loaded/total)}% · Đã đọc ${Math.round(100*pos/total)}%`+(nSk?` · bỏ qua ${nSk} câu ký hiệu`:'')+(buffering?` · đang đệm ${contig(idx).n}/${needChunks(idx)} đoạn`+wait:'');
   $('pt2').textContent=`đệm trước ${fmt(B/playCps())}`+(g?` · tải ${g.toFixed(0)} ký tự/s (đọc ${playCps().toFixed(0)}/s)`:'')+` · còn ~${fmt((total-pos)/playCps())}`;
 }
 setInterval(ui,250);
@@ -463,10 +502,18 @@ $('prog').onclick=e=>{
 };
 
 // ===== Điều khiển =====
-function build(){
-  const P=parse($('src').value); sents=P.S; spk=P.K; hdr=P.H; lin=P.L; if(!sents.length){st('Chưa có văn bản.');return false;}
+let buildSeq=0;
+async function build(){
+  const P=parse($('src').value); if(!P.S.length){ sents=[]; st('Chưa có văn bản.'); return false; }
+  // hỏi server câu nào chỉ có ký hiệu SAU khi áp luật thay thế (luật có thể biến "+" thành "cộng"); server cũ/lỗi → coi như không có câu bỏ qua
+  const my=++buildSeq; let sk=P.S.map(()=>false);
+  try{ const r=await fetch('/api/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texts:P.S})});
+    if(r.ok) sk=(await r.json()).map(x=>!!x.skip); }catch(e){}
+  if(my!==buildSeq) return false;                 // đã có lần dựng mới hơn
+  if(sk.every(Boolean)){ sents=[]; st('Không có nội dung đọc được (chỉ toàn ký hiệu).'); return false; }
+  sents=P.S; spk=P.K; hdr=P.H; lin=P.L; SK=sk;
   makeChunks(); resetLoad();
-  $('reader').innerHTML=''; spans=sents.map((s,i)=>{ if(lin[i]&&i>0) $('reader').append(document.createElement('br')); const e=document.createElement('span');
+  $('reader').innerHTML=''; spans=sents.map((s,i)=>{ if(lin[i]&&i>0) $('reader').append(document.createElement('br')); const e=document.createElement('span'); if(SK[i]) e.className='sk'; if(SK[i]) e.title='Chỉ có ký hiệu → bỏ qua, không đọc';
     if(hdr[i]){ const t=document.createElement('i'); t.className='tag'; t.textContent='['+(findSp(spk[i])?.name||spk[i])+'] '; t.style.color=colorOf(spk[i]); e.append(t); }
     e.append(document.createTextNode(s+' '));e.onclick=()=>go(chunkOf(i),true,i);$('reader').append(e);return e;});
   $('src').style.display='none'; $('reader').style.display='block'; $('edit').style.display='';
@@ -474,38 +521,121 @@ function build(){
   return true;
 }
 // Tự tải: có văn bản mà 2 giây không bị sửa/xóa → dựng bản đọc và bắt đầu tải (giống bấm Tải trước)
-$('autoload').checked=localStorage.autoload!=='0';
-$('autoload').onchange=()=>{ localStorage.autoload=$('autoload').checked?'1':'0'; scheduleAuto(); };
+$('autoload').checked=LS.autoload!=='0';
+$('autoload').onchange=()=>{ LS.autoload=$('autoload').checked?'1':'0'; scheduleAuto(); };
 let autoT=null;
 function scheduleAuto(){
   clearTimeout(autoT);
   if(!$('autoload').checked || $('reader').style.display==='block' || $('src').value.trim().length<5) return;
-  autoT=setTimeout(()=>{
+  autoT=setTimeout(async()=>{
     if(!$('autoload').checked || $('reader').style.display==='block' || $('src').value.trim().length<5) return;
-    if(!build()) return;
+    if(!await build()) return;
     loadOn=true; pump(); st('Tự động tải (văn bản không đổi sau 2 giây)…');
   },2000);
 }
 $('src').addEventListener('input',scheduleAuto);
 const allLoaded=()=>chunks.length>0&&state.every(x=>x===2);
 const loadingNow=()=>loadOn&&chunks.length>0&&!allLoaded()&&(active>0||state.some(x=>x===0||x===4));
-$('load').onclick=()=>{
-  if(!sents.length||$('reader').style.display!=='block'){ if(!build()) return; }
+$('load').onclick=async()=>{
+  if(!sents.length||$('reader').style.display!=='block'){ if(!await build()) return; }
   if(allLoaded()){ st('Đã tải xong toàn bộ.'); return; }
   if(loadingNow()){ if(playing){ st('Đang phát nên vẫn phải tải tiếp.'); return; } loadOn=false; st('Đã dừng tải (các đoạn đang chạy sẽ xong nốt).'); return; }
   state.forEach((x,k)=>{ if(x===3){ state[k]=0; tries[k]=0; } });   // thử lại đoạn đã lỗi hẳn
   loadOn=true; pump(); st('Đang tải…');
 };
-$('play').onclick=()=>{
+$('play').onclick=async()=>{
   if(playing){ stop(); st('Tạm dừng.'); return; }
-  if(!sents.length||$('reader').style.display!=='block'){ if(!build()) return; }
+  if(!sents.length||$('reader').style.display!=='block'){ if(!await build()) return; }
   if(audio.src && audio.paused && !audio.ended && audio.currentTime>0 && audio.currentTime<audio.duration){ playing=true; audio.play(); $('play').textContent='⏸ Tạm dừng'; }
   else go(idx);
 };
 $('prev').onclick=()=>{ if(sents.length&&cur>0) go(chunkOf(cur-1),true,cur-1); };
 $('next').onclick=()=>{ if(sents.length&&cur<sents.length-1) go(chunkOf(cur+1),true,cur+1); };
-$('edit').onclick=()=>{ stop(); loadOn=false; AU.forEach(a=>a.removeAttribute('src')); prepIdx=-1; $('reader').style.display='none'; $('src').style.display=''; $('edit').style.display='none';
+$('edit').onclick=()=>{ buildSeq++; SK=[]; stop(); loadOn=false; AU.forEach(a=>a.removeAttribute('src')); prepIdx=-1; $('reader').style.display='none'; $('src').style.display=''; $('edit').style.display='none';
   sents=[];spk=[];hdr=[];lin=[];chunks=[];idx=0;cur=0; resetLoad(); $('ld').style.width=$('pp').style.width='0'; $('pt1').textContent='Chưa có văn bản'; $('pt2').textContent=''; };
+// ===== Từ điển đọc (luật thay thế + bộ chuẩn hóa dựng sẵn + câu ký hiệu) — lưu ở server: data/rules.json =====
+let DC={skipSymbols:true,builtins:{},rules:[]}, DBI=[], dTimer=null, dTestT=null;
+const dmsg=(m,err)=>{ const e=$('dmsg'); e.textContent=m; e.style.color=err?'#c0392b':'#1f9d55'; };
+function mkChk(label,val,title,fn){ const l=document.createElement('label'); l.title=title||''; const c=document.createElement('input'); c.type='checkbox'; c.checked=!!val;
+  c.onchange=()=>{ fn(c.checked); dictSave(); }; l.append(c,' '+label); return l; }
+function mkTxt(val,ph,fn){ const e=document.createElement('input'); e.type='text'; e.value=val||''; e.placeholder=ph; e.maxLength=200; e.onchange=()=>{ fn(e.value); dictSave(); }; return e; }
+function renderDict(){
+  $('dskip').checked=DC.skipSymbols;
+  const b=$('dbuilt'); b.innerHTML='';
+  DBI.forEach(x=>{ const l=mkChk(x.label+'  —  '+x.example,DC.builtins[x.key],x.example,v=>{ DC.builtins[x.key]=v; }); l.className='hint'; l.style.display='block'; b.append(l); });
+  const box=$('drules'); box.innerHTML='';
+  if(!DC.rules.length){ const h=document.createElement('div'); h.className='hint'; h.textContent='(chưa có luật nào — thêm ở ô bên dưới)'; box.append(h); }
+  DC.rules.forEach((r,i)=>{
+    const row=document.createElement('div'); row.className='drow';
+    const arrow=document.createElement('span'); arrow.textContent='→';
+    const up=document.createElement('button'); up.textContent='↑'; up.title='Đưa lên (chạy sớm hơn)'; up.disabled=i===0;
+    up.onclick=()=>{ [DC.rules[i-1],DC.rules[i]]=[DC.rules[i],DC.rules[i-1]]; renderDict(); dictSave(); };
+    const del=document.createElement('button'); del.textContent='✕'; del.title='Xóa luật này';
+    del.onclick=()=>{ DC.rules.splice(i,1); renderDict(); dictSave(); };
+    row.append(mkChk('',r.on!==false,'Bật/tắt luật này',v=>{ r.on=v; }), mkTxt(r.find,'Tìm',v=>{ r.find=v; }), arrow, mkTxt(r.replace,'Đọc thành (để trống = bỏ)',v=>{ r.replace=v; }),
+      mkChk('regex',r.regex,'Dùng biểu thức chính quy',v=>{ r.regex=v; }), mkChk('Aa',r.case,'Phân biệt hoa/thường',v=>{ r.case=v; }), mkChk('từ',r.whole,'Chỉ khớp nguyên từ',v=>{ r.whole=v; }), up, del);
+    box.append(row);
+  });
+}
+async function dictLoad(){
+  try{ const r=await (await fetch('/api/rules')).json(); DC=r.config; DBI=r.builtins; renderDict(); dictTest(); }
+  catch(e){ dmsg('Không đọc được từ điển: '+e.message,true); }
+}
+function dictSave(){ clearTimeout(dTimer); dTimer=setTimeout(dictSaveNow,500); }
+async function dictSaveNow(){
+  try{
+    const r=await fetch('/api/rules',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({skipSymbols:DC.skipSymbols,builtins:DC.builtins,rules:DC.rules})});
+    const j=await r.json();
+    if(!r.ok){ dmsg('Chưa lưu: '+(j.errors||['lỗi']).join('; '),true); return false; }
+    dmsg('Đã lưu.'); dictTest(); invalidate();
+    if(sents.length){ stop(); build().then(ok=>{ if(ok) st('Đã đổi từ điển — đọc lại từ đầu.'); }); }
+    return true;
+  }catch(e){ dmsg('Không lưu được: '+e.message,true); return false; }
+}
+function dictTest(){
+  clearTimeout(dTestT);
+  dTestT=setTimeout(async()=>{
+    const t=$('dtest').value; if(!t.trim()){ $('dout').textContent='Bản sẽ đọc hiện ở đây.'; return; }
+    try{ const a=await (await fetch('/api/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texts:[t]})})).json();
+      $('dout').textContent=a[0].skip?'(bỏ qua — không có chữ/số để đọc)':'→ '+a[0].spoken; }
+    catch(e){ $('dout').textContent='Lỗi: '+e.message; }
+  },250);
+}
+$('dtest').oninput=dictTest;
+$('dskip').onchange=()=>{ DC.skipSymbols=$('dskip').checked; dictSave(); };
+$('dadd').onclick=()=>{
+  const f=$('dfind').value, p=$('drep').value; if(!f.trim()){ dmsg('Nhập chữ cần tìm.',true); return; }
+  const ex=DC.rules.find(r=>!r.regex&&r.find===f);
+  if(ex) ex.replace=p; else DC.rules.push({find:f,replace:p,regex:false,case:false,whole:false,on:true,note:''});
+  $('dfind').value=$('drep').value=''; dmsg(''); renderDict(); dictSave();
+};
+['dfind','drep'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('dadd').click(); } }));
+$('dexp').onclick=()=>{
+  const data={app:'doc-viet',type:'tu-dien',version:1,skipSymbols:DC.skipSymbols,builtins:DC.builtins,rules:DC.rules};
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  a.download='doc-viet-tu-dien.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); dmsg('Đã xuất '+DC.rules.length+' luật.');
+};
+$('dimp').onclick=()=>$('dfile').click();
+$('dfile').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    const d=JSON.parse(await f.text()); if(!Array.isArray(d.rules)) throw new Error('thiếu mảng "rules"');
+    let add=0, upd=0, bad=[];
+    d.rules.forEach((x,i)=>{
+      if(!x||typeof x.find!=='string'||!x.find){ bad.push('#'+(i+1)+': thiếu find'); return; }
+      const n={find:x.find,replace:typeof x.replace==='string'?x.replace:'',regex:!!x.regex,case:!!x.case,whole:!!x.whole,on:x.on!==false,note:String(x.note||'')};
+      const ex=DC.rules.find(r=>r.find===n.find&&!!r.regex===n.regex);
+      if(ex){ Object.assign(ex,n); upd++; } else { DC.rules.push(n); add++; }
+    });
+    if(d.builtins&&typeof d.builtins==='object') for(const k in d.builtins) if(k in DC.builtins) DC.builtins[k]=!!d.builtins[k];
+    if(typeof d.skipSymbols==='boolean') DC.skipSymbols=d.skipSymbols;
+    renderDict();
+    const ok=await dictSaveNow();
+    if(ok) dmsg('Đã thêm '+add+' luật'+(upd?', cập nhật '+upd:'')+(bad.length?' · bỏ qua '+bad.length+' mục ('+bad.slice(0,3).join('; ')+')':'')+'.');
+  }catch(err){ dmsg('Không nhập được: '+err.message,true); }
+};
+dictLoad();
+
 // ===== Xóa hết =====
 $('clear').onclick=()=>{
   $('edit').click(); $('src').value=''; $('file').value=''; $('src').focus(); st('Đã xóa văn bản.');
@@ -515,7 +645,7 @@ $('clear').onclick=()=>{
 const sst=m=>$('sst').textContent=m;
 function syncSave(from){ const v=from.value; $('sspeed').value=v; $('sslide').value=v; }
 $('sspeed').oninput=()=>syncSave($('sspeed')); $('sslide').oninput=()=>syncSave($('sslide'));
-$('sspeed').value=$('sslide').value=localStorage.rate||1;
+$('sspeed').value=$('sslide').value=LS.rate||1;
 let saving=false, result=null;          // result: {blob,url,speed,name,diskPath}
 function resetSave(){
   result=null; const b=$('save'); b.disabled=true; b.classList.remove('ok','busy');

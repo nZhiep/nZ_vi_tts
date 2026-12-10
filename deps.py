@@ -19,6 +19,7 @@ def missing(mods):
 
 
 def ensure(mods=None, quiet=False):
+    if getattr(sys, "frozen", False): return     # bản .exe đã đóng gói sẵn thư viện, không pip install
     mods = mods or CORE
     need = missing(mods)
     if not need:

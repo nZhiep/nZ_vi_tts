@@ -8,3 +8,7 @@ voice_lab/models/
 voice_lab/out/
 voice_lab/vc/
 voice_lab/refs/
+data/
+build/
+dist/
+*.spec

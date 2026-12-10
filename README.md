@@ -7,9 +7,10 @@ Dùng giọng edge-tts (Microsoft Neural: Hoài My – nữ, Nam Minh – nam). 
 1. Cài Python 3.10+ từ https://www.python.org/downloads/ (tick **Add python.exe to PATH**).
 2. Giải nén thư mục `vi-tts` ở bất kỳ đâu.
 3. (Tuỳ chọn, dùng với Claude) bấm đúp `install.bat`: tự cài thư viện thiếu, cài skill `doc-viet` và đăng ký MCP server cho Claude Desktop. Sau đó **thoát hẳn Claude Desktop rồi mở lại**.
-4. Bấm đúp `start.bat` → mở http://127.0.0.1:8765.
+4. Bấm đúp `start.bat` → mở **cửa sổ app Đọc Việt** (pywebview; lần đầu tự cài). Nếu máy không có WebView2 thì tự mở bằng trình duyệt tại http://127.0.0.1:8765. Mở lại app khi bản cũ đang chạy thì bản mới tự thay bản cũ.
+   - Dùng trình duyệt thay cửa sổ: `py app.py --browser`. Chạy thẳng server: `py server.py`.
 
-Thư viện thiếu (edge-tts, miniaudio, lameenc, mcp) **tự được cài** ở lần chạy đầu (`deps.py`); nếu thất bại sẽ in lệnh pip để chạy tay: `py -m pip install -r requirements.txt`.
+Thư viện thiếu (edge-tts, miniaudio, lameenc, pywebview, mcp) **tự được cài** ở lần chạy đầu (`deps.py`); nếu thất bại sẽ in lệnh pip để chạy tay: `py -m pip install -r requirements.txt`.
 
 Đổi thư mục dự án thì chạy lại `py setup_claude.py`.
 
@@ -18,6 +19,8 @@ Thư viện thiếu (edge-tts, miniaudio, lameenc, mcp) **tự được cài** �
 Dán/mở văn bản, chọn giọng + sắc thái, chỉnh tốc độ, bấm Đọc. Nền xanh = đoạn đã tải. Lưu mp3 ở ô "Lưu file" (chọn tốc độ riêng).
 
 Tiền tố giọng: `(nam)`, `(nữ)`, `(chung)` hoặc tiền tố tự tạo; đặt ở đầu dòng hoặc giữa dòng, có hiệu lực đến tiền tố kế tiếp/hết dòng và không bị đọc ra.
+
+Từ điển đọc (khối bên phải): luật thay thế của bạn (vd `500/500` → `500 trên 500`), bộ chuẩn hóa dựng sẵn bật/tắt từng nhóm, và bỏ qua các câu chỉ có ký hiệu như `+-\\\`. Cấu trúc file: `docs/DINH-DANG-TU-DIEN.md`. File tiền tố: `docs/DINH-DANG-TIEN-TO.md`.
 
 ## CLI
 
@@ -28,16 +31,17 @@ py cli.py app
 py cli.py voices
 ```
 
-CLI/MCP chưa hỗ trợ tiền tố giọng (chỉ app).
+CLI/MCP chưa hỗ trợ tiền tố giọng (chỉ app), nhưng dùng chung **từ điển đọc** (`data/rules.json`).
 
 ## Thư mục
 
-- `server.py` server + TTS + export; `static/index.html` giao diện; `cli.py`; `mcp_server.py`; `deps.py`; `setup_claude.py`
+- `app.py` cửa sổ app; `server.py` server + TTS + export; `textnorm.py` từ điển/chuẩn hóa; `static/index.html` giao diện; `cli.py`; `mcp_server.py`; `deps.py`; `setup_claude.py`
+- `data/` cài đặt (`settings.json`, `rules.json`) — đi theo thư mục, chép sang máy khác được
 - `cache/` âm thanh đã tạo (giữ để khỏi tạo lại), `output/` file mp3 đã xuất, `samples/` mẫu sắc thái giọng
 - `skill/doc-viet/SKILL.md` mẫu skill (`{{VITTS}}` được thay bằng đường dẫn thật)
 
 ## Lưu ý
 
-- Cài đặt trong app (tiền tố tự tạo, giọng, tốc độ) lưu trong **trình duyệt** (localStorage), **không** đi theo thư mục. Trên máy mới cần tạo lại.
+- Cài đặt trong app (tiền tố tự tạo, giọng, tốc độ) giờ lưu ở `data/settings.json`, đi theo thư mục. Bản trước lưu trong trình duyệt: muốn mang sang thì bấm ⬇ Xuất ở khối tiền tố trên bản cũ rồi ⬆ Nhập trong app mới.
 - Văn bản được gửi tới dịch vụ TTS của Microsoft.
 - Quá nhiều luồng song song có thể bị giới hạn (lỗi 1006): hạ `--workers` / ô luồng trong app.

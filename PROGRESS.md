@@ -42,6 +42,14 @@ Cập nhật: 2026-12-09 (giao diện PC 2 cột, sửa tạo mp3, nút Xóa kh�
 - Nhập = **thêm vào** danh sách hiện có (trùng tên thì cập nhật theo file); không có tuỳ chọn thay toàn bộ (muốn làm lại thì xóa ✕ trước). Mục sai bị bỏ qua và báo lý do từng mục.
 - Đã thử trong trình duyệt: file mẫu, trùng tên, mục sai, file v1, file rỗng/không phải JSON.
 
+## Đã làm: từ điển đọc + câu ký hiệu + app cửa sổ (2026-12-10)
+- **Từ điển đọc** (`textnorm.py`, `data/rules.json`, khối "Từ điển đọc" bên phải): luật thay thế của người dùng (chữ thường hoặc regex, phân biệt hoa/thường, nguyên từ, bật/tắt, đổi thứ tự), bộ dựng sẵn bật/tắt từng nhóm (thêm: tỷ số `500/500` → `500 trên 500`, thập phân `3,5`, giờ `7h30`, `$ €`, `& = +`, emoji, chuỗi `---`/`+-\\\`, URL tắt mặc định), ô gõ thử, Xuất/Nhập (thêm vào). Chi tiết: `docs/DINH-DANG-TU-DIEN.md`, mẫu `samples/tu-dien-mau.json`.
+- **Câu chỉ có ký hiệu** (`+-\\\`, `***`, `...`): server báo qua `/api/prepare` sau khi áp luật; hiện mờ gạch ngang, không gửi TTS, không tính thời lượng/đoạn, tự nhảy qua; thanh trạng thái ghi "bỏ qua n câu". Toàn văn bản chỉ có ký hiệu → báo không có nội dung đọc được.
+- **Sửa lỗi cũ:** khóa cache giờ tính trên văn bản đã chuẩn hóa (đổi luật thì ra khóa mới; văn bản không đổi vẫn trúng cache cũ); `1.2000`/`3.14159` không còn bị cắt nhầm thành `12000`/`314159`; `đ` không còn ăn nhầm "đồng" (`0 đồng` → `0 đồngồng`); `ngày 3/2/2024` không còn thành "ngày ngày"; `ngày 3/2` → "ngày 3 tháng 2" thay vì "3 trên 2".
+- **App cửa sổ** (`app.py`, pywebview/WebView2): mở UI trong cửa sổ riêng, tự thay bản cũ đang giữ cổng 8765 (xin `/api/shutdown`, không được thì tắt tiến trình python giữ cổng); server tắt `SO_REUSEADDR` nên hai bản không thể cùng bind một cổng (gốc của lỗi "server cũ còn sót" trên Windows). Không có WebView2 → tự mở trình duyệt. `py app.py --browser` để dùng trình duyệt; `--selftest` kiểm tra rồi thoát.
+- **Cài đặt vào file:** giọng/tốc độ/tiền tố lưu `data/settings.json` qua `/api/settings` (không còn localStorage; lần đầu tự chép từ localStorage nếu file trống). `start.bat` chạy `app.py` bằng pyw (log ở `data/app.log`).
+- **Đóng gói:** `build_exe.bat` → `dist\DocViet\DocViet.exe` (PyInstaller onedir, ~74 MB, không cần cài Python; `cache/`, `data/`, `output/` nằm cạnh exe). Đã chạy `DocViet.exe --selftest`: cửa sổ mở, tiêu đề đúng, từ điển và file cài đặt nạp được, thoát sạch cổng. **Chưa kiểm tra:** nghe âm thanh trong cửa sổ app/exe, nút Tải xuống mp3 trong WebView2, chạy exe trên máy khác chưa có WebView2.
+
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
 - Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.

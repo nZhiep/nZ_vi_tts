@@ -1,5 +1,5 @@
 """Doc Viet - app doc text tieng Viet (local). Chay: py server.py"""
-import asyncio, collections, hashlib, json, random, re, sys, threading, time, webbrowser
+import asyncio, collections, hashlib, json, os, random, re, sys, threading, time, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -7,23 +7,17 @@ sys.path.insert(0, str(Path(__file__).parent))
 import deps; deps.ensure()          # tự cài thư viện còn thiếu
 import edge_tts
 
-ROOT = Path(__file__).parent
+FROZEN = getattr(sys, "frozen", False)                 # chạy từ DocViet.exe (PyInstaller)
+ROOT = Path(sys.executable).parent if FROZEN else Path(__file__).parent        # nơi ghi dữ liệu: cache/, data/, output/ (cạnh file exe)
+RES = Path(getattr(sys, "_MEIPASS", ROOT))             # tài nguyên đóng gói: static/
 CACHE = ROOT / "cache"; CACHE.mkdir(exist_ok=True)
+SETTINGS_FILE = ROOT / "data" / "settings.json"
 PORT = 8765
 VOICES = {"vi-VN-HoaiMyNeural": "Hoài My (nữ)", "vi-VN-NamMinhNeural": "Nam Minh (nam)"}
 
-ABBR = {"TP.HCM": "Thành phố Hồ Chí Minh", "TP.": "Thành phố ", "UBND": "Ủy ban nhân dân",
-        "THPT": "trung học phổ thông", "THCS": "trung học cơ sở", "VND": "đồng", "VNĐ": "đồng"}
-UNITS = {"kg": "ki lô gam", "km": "ki lô mét", "cm": "xăng ti mét", "mm": "mi li mét",
-         "m": "mét", "g": "gam", "ml": "mi li lít", "l": "lít", "%": " phần trăm", "đ": " đồng"}
-
-def normalize(t: str) -> str:
-    for k, v in ABBR.items(): t = t.replace(k, v)
-    t = re.sub(r"(\d{1,2})/(\d{1,2})/(\d{4})", r"ngày \1 tháng \2 năm \3", t)
-    t = re.sub(r"(\d{1,3}(?:\.\d{3})+)", lambda m: m.group(1).replace(".", ""), t)  # 1.500.000 -> 1500000
-    t = re.sub(r"(\d)\s?(kg|km|cm|mm|ml|g|m|l)\b", lambda m: m.group(1) + " " + UNITS[m.group(2)], t)
-    t = re.sub(r"(\d)\s?(%|đ)", lambda m: m.group(1) + UNITS[m.group(2)], t)
-    return re.sub(r"\s+", " ", t).strip()
+# Chuẩn hóa văn bản (luật của người dùng + bộ dựng sẵn + câu chỉ có ký hiệu): xem textnorm.py, docs/DINH-DANG-TU-DIEN.md
+import textnorm
+from textnorm import normalize, is_skippable
 
 # Sắc thái giọng: (nhãn, cao độ, hệ số tốc độ). Chỉ đổi cao thấp/nhanh chậm, không đổi vùng miền.
 TONES = {"goc": ("Gốc", "+0Hz", 1.0), "tram": ("Trầm", "-15Hz", 1.0), "ratram": ("Rất trầm", "-30Hz", 1.0),
@@ -56,7 +50,7 @@ def _sem():
 async def _attempt(text, voice, path, rate, pitch):
     async with _sem():
         try:
-            await edge_tts.Communicate(normalize(text), voice, rate=rate, pitch=pitch,
+            await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch,
                                        connect_timeout=8, receive_timeout=25, max_retries=0).save(str(path))
         except asyncio.CancelledError: raise
         except Exception:
@@ -94,7 +88,11 @@ async def synth_hedged(text, voice, out, rate="+0%", pitch="+0Hz"):
     raise last or RuntimeError("edge-tts không trả về âm thanh")
 
 def get_audio(text, voice, rate="+0%", pitch="+0Hz", raw=False):
-    key = hashlib.sha1((f"{voice}|{text}" if rate == "+0%" and pitch == "+0Hz" else f"{voice}|{rate}|{pitch}|{text}").encode()).hexdigest()
+    # Chuẩn hóa TRƯỚC khi băm khóa cache: đổi luật thay thế thì ra khóa mới (không phát lại audio cũ);
+    # văn bản chuẩn hóa không đổi thì khóa giữ nguyên như trước. Đoạn chỉ có ký hiệu → rỗng (không gọi dịch vụ).
+    text = normalize(text)
+    if not text or is_skippable(text): return b""
+    key =hashlib.sha1((f"{voice}|{text}" if rate == "+0%" and pitch == "+0Hz" else f"{voice}|{rate}|{pitch}|{text}").encode()).hexdigest()
     p = CACHE / f"{key}.mp3"
     if not p.exists():
         with _LOCKS_G: lk = _LOCKS.setdefault(key, threading.Lock())
@@ -212,8 +210,38 @@ def run_export(jid, segs, speed, maxc=None, workers=None):
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    def _json_body(self):
+        return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8"))
+    def _jsend(self, obj, code=200):
+        self.send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json")
     def do_POST(self):
-        if urlparse(self.path).path != "/api/export/start":
+        path = urlparse(self.path).path
+        if path == "/api/prepare":            # {texts:[...]} -> [{spoken, skip}] (đã áp luật thay thế)
+            try:
+                texts = self._json_body()["texts"]
+                if not isinstance(texts, list) or len(texts) > 20000 or not all(isinstance(t, str) for t in texts): raise ValueError
+            except Exception: return self.send(400, b"bad request", "text/plain")
+            return self._jsend(textnorm.prepare(texts))
+        if path == "/api/rules":              # lưu từ điển: {skipSymbols, builtins{}, rules[]}
+            try: d = self._json_body()
+            except Exception: return self.send(400, b"bad request", "text/plain")
+            cfg, errs = textnorm.save_config(d if isinstance(d, dict) else {})
+            if errs: return self._jsend({"ok": False, "errors": errs}, 400)
+            return self._jsend({"ok": True, "config": cfg, "builtins": textnorm.builtin_info(cfg)})
+        if path == "/api/settings":           # cài đặt giao diện (giọng, tốc độ, tiền tố…) lưu ở data/settings.json
+            try:
+                d = self._json_body()
+                if not isinstance(d, dict) or len(json.dumps(d)) > 400_000 or not all(isinstance(k, str) and isinstance(v, str) for k, v in d.items()): raise ValueError
+            except Exception: return self.send(400, b"bad request", "text/plain")
+            SETTINGS_FILE.parent.mkdir(exist_ok=True)
+            tmp = SETTINGS_FILE.with_suffix(".tmp"); tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); tmp.replace(SETTINGS_FILE)
+            return self.send(200, b"ok", "text/plain")
+        if path == "/api/shutdown":           # để bản app mới thay bản cũ; trình duyệt khác nguồn không gửi được header tùy biến này
+            if self.headers.get("X-Docviet") != "1": return self.send(403, b"forbidden", "text/plain")
+            self.send(200, b"bye", "text/plain")
+            threading.Timer(0.3, lambda: os._exit(0)).start()
+            return
+        if path != "/api/export/start":
             return self.send(404, b"not found", "text/plain")
         try:
             d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8"))
@@ -235,11 +263,18 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/":
-            return self.send(200, (ROOT / "static/index.html").read_bytes(), "text/html; charset=utf-8")
+            return self.send(200, (RES / "static/index.html").read_bytes(), "text/html; charset=utf-8")
         if u.path == "/api/voices":
             return self.send(200, json.dumps(VOICES).encode(), "application/json")
         if u.path == "/api/tones":
             return self.send(200, json.dumps({k: v[0] for k, v in TONES.items()}).encode(), "application/json")
+        if u.path == "/api/settings":
+            try: d = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            except Exception: d = {}
+            return self._jsend(d if isinstance(d, dict) else {})
+        if u.path == "/api/rules":
+            cfg = textnorm.load_config()
+            return self._jsend({"config": cfg, "builtins": textnorm.builtin_info(cfg)})
         if u.path == "/api/tts":
             q = parse_qs(u.query); text = q.get("text", [""])[0].strip()
             voice = q.get("voice", ["vi-VN-HoaiMyNeural"])[0]
@@ -262,8 +297,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, job["data"], "audio/mpeg")
         self.send(404, b"not found", "text/plain")
 
+class Server(ThreadingHTTPServer):
+    # Windows: SO_REUSEADDR cho phép HAI server cùng bind một cổng → bản cũ còn sót vẫn nhận yêu cầu. Tắt để bản thứ hai báo lỗi ngay.
+    allow_reuse_address = False
+    daemon_threads = True
+
+def make_server(port=PORT):
+    return Server(("127.0.0.1", port), H)
+
 if __name__ == "__main__":
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    srv = make_server()
     print(f"Doc Viet chay tai http://127.0.0.1:{PORT}  (Ctrl+C de thoat)")
     if "--no-open" not in sys.argv: webbrowser.open(f"http://127.0.0.1:{PORT}")
     try: srv.serve_forever()

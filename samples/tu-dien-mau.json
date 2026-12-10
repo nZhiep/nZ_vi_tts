@@ -1,0 +1,13 @@
+{
+  "app": "doc-viet",
+  "type": "tu-dien",
+  "version": 1,
+  "skipSymbols": true,
+  "builtins": { "url": false },
+  "rules": [
+    { "find": "500/500", "replace": "500 trên 500", "note": "ví dụ: tỷ số cụ thể" },
+    { "find": "(\\d+)x(\\d+)", "replace": "\\1 nhân \\2", "regex": true, "note": "3x4 → 3 nhân 4" },
+    { "find": "AI", "replace": "ây ai", "whole": true, "case": true, "note": "chỉ khớp đúng từ AI viết hoa" },
+    { "find": "ko", "replace": "không", "whole": true, "note": "viết tắt hay gặp" }
+  ]
+}
