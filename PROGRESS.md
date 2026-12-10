@@ -50,6 +50,12 @@ Cập nhật: 2026-12-09 (giao diện PC 2 cột, sửa tạo mp3, nút Xóa kh�
 - **Cài đặt vào file:** giọng/tốc độ/tiền tố lưu `data/settings.json` qua `/api/settings` (không còn localStorage; lần đầu tự chép từ localStorage nếu file trống). `start.bat` chạy `app.py` bằng pyw (log ở `data/app.log`).
 - **Đóng gói:** `build_exe.bat` → `dist\DocViet\DocViet.exe` (PyInstaller onedir, ~74 MB, không cần cài Python; `cache/`, `data/`, `output/` nằm cạnh exe). Đã chạy `DocViet.exe --selftest`: cửa sổ mở, tiêu đề đúng, từ điển và file cài đặt nạp được, thoát sạch cổng. **Chưa kiểm tra:** nghe âm thanh trong cửa sổ app/exe, nút Tải xuống mp3 trong WebView2, chạy exe trên máy khác chưa có WebView2.
 
+## Đã làm: Lưu mp3 ở 1x dùng lại phần đã tải (2026-12-10)
+- Ô tick **"ở 1x: dùng lại phần đã tải để đọc"** (khối Lưu mp3, mặc định bật, nhớ trong `data/settings.json`). Tốc độ lưu = 1.00 thì gửi đúng các đoạn mà trình đọc dùng (cùng `chunkPlan()`: văn bản, giọng, sắc thái, câu bỏ qua) với `exact:true` → server không cắt lại, đoạn nào đã tải để đọc thì trúng cache, chỉ tải phần còn thiếu; trạng thái ghi "dùng lại k đoạn đã tải, tải thêm n". Tốc độ khác 1x (hoặc bỏ tick) → tạo lại toàn bộ như cũ (đoạn ~500 ký tự, rate theo tốc độ).
+- `exact` chỉ hợp lệ khi speed == 1.0 (server kiểm tra). Server thêm `_key()`, `cache_has()`, trường `cached` trong `/api/export/status`.
+- Sửa lỗi: `do_POST` có `import threading` cục bộ làm `/api/shutdown` văng UnboundLocalError (bản app cũ không tắt nhẹ được; `app.py` vẫn có đường lui tắt tiến trình python giữ cổng).
+- Đã thử trên server thử cổng 8799 + thư mục tạm: đủ cache → xong ngay (cached 3/3); thiếu 1 đoạn → "dùng lại 2, tải thêm 1"; 1.3x → `exact:false`.
+
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
 - Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.

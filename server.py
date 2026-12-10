@@ -87,12 +87,22 @@ async def synth_hedged(text, voice, out, rate="+0%", pitch="+0Hz"):
         await asyncio.sleep(0.3)
     raise last or RuntimeError("edge-tts không trả về âm thanh")
 
+def _key(text, voice, rate, pitch):
+    """Khóa cache của MỘT đoạn (text đã chuẩn hóa). Giọng gốc tốc độ 1x giữ khóa cũ để không mất cache đã có."""
+    return hashlib.sha1((f"{voice}|{text}" if rate == "+0%" and pitch == "+0Hz" else f"{voice}|{rate}|{pitch}|{text}").encode()).hexdigest()
+
+def cache_has(text, voice, rate="+0%", pitch="+0Hz"):
+    """Đoạn này đã có sẵn trong cache (hoặc là đoạn rỗng/ký hiệu không cần tải)?"""
+    text = normalize(text)
+    if not text or is_skippable(text): return True
+    return (CACHE / f"{_key(text, voice, rate, pitch)}.mp3").exists()
+
 def get_audio(text, voice, rate="+0%", pitch="+0Hz", raw=False):
     # Chuẩn hóa TRƯỚC khi băm khóa cache: đổi luật thay thế thì ra khóa mới (không phát lại audio cũ);
     # văn bản chuẩn hóa không đổi thì khóa giữ nguyên như trước. Đoạn chỉ có ký hiệu → rỗng (không gọi dịch vụ).
     text = normalize(text)
     if not text or is_skippable(text): return b""
-    key =hashlib.sha1((f"{voice}|{text}" if rate == "+0%" and pitch == "+0Hz" else f"{voice}|{rate}|{pitch}|{text}").encode()).hexdigest()
+    key = _key(text, voice, rate, pitch)
     p = CACHE / f"{key}.mp3"
     if not p.exists():
         with _LOCKS_G: lk = _LOCKS.setdefault(key, threading.Lock())
@@ -174,16 +184,19 @@ def split_chunks(text, maxc=240):
 JOBS = {}
 EXPORT_MAXC, EXPORT_WORKERS = 500, 6     # xuất file không cần highlight → đoạn dài hơn, nhiều luồng hơn
 EXPORT_PASSES = 12          # số lượt thử cho MỖI đoạn trước khi bỏ cuộc (mỗi lượt đã gồm vài lần thử song song ở get_audio)
-def run_export(jid, segs, speed, maxc=None, workers=None):
+def run_export(jid, segs, speed, maxc=None, workers=None, exact=False):
     """segs: [(text, voice, tone), ...] theo đúng thứ tự đọc; mỗi đoạn có giọng/sắc thái riêng.
+    exact=True (chỉ khi speed == 1.0): mỗi seg đã là MỘT đoạn y hệt đoạn client dùng để đọc → không cắt lại, nên đoạn nào đã tải
+    để đọc thì trúng cache (không gọi dịch vụ), chỉ tải phần còn thiếu. Khác 1x → cắt lại ~500 ký tự và tạo theo tốc độ mới.
     Dịch vụ edge-tts hay lỗi → mỗi đoạn được thử lại nhiều lượt (nghỉ tăng dần) thay vì làm hỏng cả công việc;
     đoạn nào xong đã nằm trong cache nên tạo lại sẽ chạy tiếp từ chỗ dở."""
     from concurrent.futures import ThreadPoolExecutor
     job = JOBS[jid]; tasks = []
     for text, voice, tone in segs:
         rate, pitch = tone_params(tone, speed)
-        for c in split_chunks(text, maxc or EXPORT_MAXC): tasks.append((c, voice, rate, pitch))
+        for c in ([text] if exact else split_chunks(text, maxc or EXPORT_MAXC)): tasks.append((c, voice, rate, pitch))
     job["total"] = len(tasks)
+    job["cached"] = sum(1 for t in tasks if cache_has(*t)) if exact else 0     # số đoạn dùng lại từ phần đã tải để đọc
     def one(t):
         last = None
         for k in range(EXPORT_PASSES):
@@ -253,9 +266,10 @@ class H(BaseHTTPRequestHandler):
         segs = [x for x in segs if x[0]]
         if not segs or not 0.5 <= speed <= 2.0 or any(v not in VOICES or t not in TONES for _, v, t in segs):
             return self.send(400, b"bad params", "text/plain")
-        import threading, uuid
-        jid = uuid.uuid4().hex[:12]; JOBS[jid] = {"done": 0, "total": 0, "data": None, "err": None, "retries": 0, "last_err": "", "cancel": False}
-        threading.Thread(target=run_export, args=(jid, segs, speed), daemon=True).start()
+        import uuid                                       # (threading đã import ở đầu file; import lại trong hàm làm nó thành biến cục bộ → lỗi ở /api/shutdown)
+        exact = bool(d.get("exact")) and speed == 1.0     # dùng lại đoạn đã tải để đọc: chỉ hợp lệ ở 1x
+        jid = uuid.uuid4().hex[:12]; JOBS[jid] = {"done": 0, "total": 0, "cached": 0, "data": None, "err": None, "retries": 0, "last_err": "", "cancel": False}
+        threading.Thread(target=run_export, args=(jid, segs, speed), kwargs={"exact": exact}, daemon=True).start()
         self.send(200, json.dumps({"id": jid}).encode(), "application/json")
     def send(self, code, body, ctype):
         self.send_response(code); self.send_header("Content-Type", ctype)
@@ -290,7 +304,7 @@ class H(BaseHTTPRequestHandler):
             job = JOBS.get(parse_qs(u.query).get("id", [""])[0])
             if not job: return self.send(404, b"no job", "text/plain")
             if u.path.endswith("status"):
-                return self.send(200, json.dumps({"done": job["done"], "total": job["total"],
+                return self.send(200, json.dumps({"done": job["done"], "total": job["total"], "cached": job.get("cached", 0),
                                                   "ready": job["data"] is not None, "err": job["err"], "path": job.get("path"),
                                                   "retries": job.get("retries", 0), "last_err": job.get("last_err", "")}).encode(), "application/json")
             if job["data"] is None: return self.send(409, b"not ready", "text/plain")

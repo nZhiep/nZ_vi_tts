@@ -122,6 +122,7 @@ button:disabled{cursor:not-allowed;opacity:.65}
   <h2 style="width:100%;margin:0">Lưu mp3</h2>
   <div class="bars"><label>tốc độ <input type="number" id="sspeed" min="0.5" max="2" step="0.05" value="1" style="width:70px"> x</label>
    <input type="range" id="sslide" min="0.5" max="2" step="0.05" value="1" style="flex:1;min-width:120px"></div>
+  <div class="bars"><label class="hint" title="Bật: lưu ở đúng 1x thì lấy lại các đoạn đã tải để đọc (nhanh, tiết kiệm lần gọi dịch vụ), chỉ tải phần còn thiếu. Tốc độ khác 1x thì luôn tạo lại."><input type="checkbox" id="reuse"> ở 1x: dùng lại phần đã tải để đọc</label> <span id="reusehint" class="hint"></span></div>
   <div class="bars"><button id="make" class="p">🎙 Tạo mp3</button><button id="cancelmk" style="display:none">✕ Hủy</button>
    <button id="save" disabled><span class="spin"></span><span id="savelbl">⬇ Tải xuống</span></button></div>
   <span id="sst" class="sst"></span>
@@ -314,8 +315,10 @@ function parse(text){
 }
 // Văn bản ngắn (<=SHORT ký tự): 1 đoạn duy nhất, đọc luôn. Đổi người nói thì luôn tách đoạn mới.
 // Dài: đoạn đầu 1 câu (ra tiếng sớm), các đoạn sau gộp tới ~MAXC ký tự.
-function makeChunks(){
-  chunks=[]; pre=[]; let n=0; for(let i=0;i<sents.length;i++){ pre.push(n); if(!SK[i]) n+=sents[i].length+1; } total=n;
+// chunkPlan: thuần (không đụng trạng thái) để dùng chung cho đọc và cho "Lưu mp3 ở 1x dùng lại phần đã tải" — hai bên PHẢI ra đúng cùng
+// các đoạn thì khóa cache mới trùng nhau.
+function chunkPlan(sents,spk,SK){
+  const chunks=[], pre=[]; let n=0; for(let i=0;i<sents.length;i++){ pre.push(n); if(!SK[i]) n+=sents[i].length+1; } const total=n;
   // Câu bỏ qua (SK) vẫn nằm trong dãy câu của đoạn (để hiện/nhảy qua) nhưng không vào text gửi TTS, không tách đoạn, không tính độ dài.
   const short=total<=SHORT; let a=0,len=0,csp=null;
   for(let i=0;i<sents.length;i++){
@@ -327,7 +330,9 @@ function makeChunks(){
   }
   chunks.push({a,b:sents.length-1,sp:csp});
   for(const c of chunks){ c.text=sents.slice(c.a,c.b+1).filter((_,j)=>!SK[c.a+j]).join(' '); c.n=c.text.length+1; }
+  return {chunks,pre,total};
 }
+function makeChunks(){ ({chunks,pre,total}=chunkPlan(sents,spk,SK)); }
 const chunkOf=s=>chunks.findIndex(c=>s>=c.a&&s<=c.b);
 
 // ===== Bộ tải (chạy nền, tối đa CONC request song song, ưu tiên từ vị trí đang đọc) =====
@@ -663,6 +668,22 @@ function segments(){
   return segs.map(({text,voice,tone})=>({text,voice,tone}));
 }
 
+// Tùy chọn: lưu ở tốc độ 1x thì dùng lại chính các đoạn đã tải để đọc (cùng cách chia đoạn → trúng cache, chỉ tải phần còn thiếu);
+// tốc độ khác 1x thì tạo lại theo tốc độ đó như cũ.
+$('reuse').checked=LS.reuse!=='0';
+const reuseNow=()=>$('reuse').checked && Math.round((+$('sspeed').value||0)*100)===100;
+function reuseHint(){ $('reusehint').textContent=!$('reuse').checked?'':reuseNow()?'→ 1x: dùng lại phần đã tải để đọc, chỉ tải phần còn thiếu.':'→ khác 1x: sẽ tạo lại toàn bộ theo tốc độ này.'; }
+$('reuse').onchange=()=>{ LS.reuse=$('reuse').checked?'1':'0'; reuseHint(); invalidate(); };
+['sspeed','sslide'].forEach(id=>$(id).addEventListener('input',reuseHint)); reuseHint();
+// đúng các đoạn mà trình đọc dùng (cùng văn bản, giọng, sắc thái, câu bỏ qua) — dựng không đụng tới màn hình đọc
+async function readingSegments(){
+  const P=parse($('src').value); if(!P.S.length) return [];
+  let sk=P.S.map(()=>false);
+  try{ const r=await fetch('/api/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texts:P.S})}); if(r.ok) sk=(await r.json()).map(x=>!!x.skip); }catch(e){}
+  if(sk.every(Boolean)) return [];
+  return chunkPlan(P.S,P.K,sk).chunks.map(c=>{ const v=voiceFor(c.sp); return {text:c.text,voice:v.voice,tone:v.tone}; });
+}
+
 // Bước 1: tạo file (nút Tải xuống quay tròn, chưa bấm được)
 $('make').onclick=async()=>{
   if(saving) return;
@@ -671,8 +692,11 @@ $('make').onclick=async()=>{
   speed=Math.round(speed*100)/100;
   resetSave(); saving=true; $('make').disabled=true; $('save').classList.add('busy'); $('savelbl').textContent='Đang tạo…';
   try{
+    const exact=reuseNow();
+    const segs=exact?await readingSegments():segments();
+    if(!segs.length) throw new Error('Không có nội dung đọc được (chỉ toàn ký hiệu).');
     const r=await fetch('/api/export/start',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({segments:segments(),speed})});
+      body:JSON.stringify({segments:segs,speed,exact})});
     if(!r.ok) throw new Error('Không bắt đầu được ('+r.status+')');
     const {id}=await r.json(); const t0=performance.now(); let diskPath=null, netErr=0;
     $('cancelmk').style.display=''; $('cancelmk').onclick=()=>{ fetch('/api/export/cancel?id='+id).catch(()=>{}); sst('Đang hủy…'); };
@@ -683,7 +707,7 @@ $('make').onclick=async()=>{
       if(s.err) throw new Error(s.err);
       const pct=s.total?Math.round(100*s.done/s.total):0;
       $('savelbl').textContent=s.total?`Đang tạo ${pct}%`:'Đang chuẩn bị…';
-      sst(s.total?`Đang tạo ${s.done}/${s.total} đoạn · ${fmt((performance.now()-t0)/1000)}`+(s.retries?` · dịch vụ giọng đang lỗi, đã thử lại ${s.retries} lần (vẫn đang chạy)`:''):'Đang chuẩn bị…');
+      sst(s.total?`Đang tạo ${s.done}/${s.total} đoạn · ${fmt((performance.now()-t0)/1000)}`+(exact?` · dùng lại ${s.cached} đoạn đã tải, tải thêm ${s.total-s.cached}`:'')+(s.retries?` · dịch vụ giọng đang lỗi, đã thử lại ${s.retries} lần (vẫn đang chạy)`:''):'Đang chuẩn bị…');
       if(s.ready){ diskPath=s.path; break; }
     }
     const blob=await (await fetch('/api/export/file?id='+id)).blob();
