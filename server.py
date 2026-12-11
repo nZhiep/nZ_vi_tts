@@ -8,7 +8,8 @@ import deps; deps.ensure()          # tự cài thư viện còn thiếu
 import edge_tts
 
 FROZEN = getattr(sys, "frozen", False)                 # chạy từ DocViet.exe (PyInstaller)
-ROOT = Path(sys.executable).parent if FROZEN else Path(__file__).parent        # nơi ghi dữ liệu: cache/, data/, output/ (cạnh file exe)
+ROOT = (Path(os.environ.get("APPDATA", Path.home())) / "nZ VN Speker") if FROZEN else Path(__file__).parent   # nơi ghi dữ liệu: cache/, data/, output/ (bản cài đặt: %APPDATA%\nZ VN Speker — gỡ app không mất)
+if FROZEN: ROOT.mkdir(parents=True, exist_ok=True)
 RES = Path(getattr(sys, "_MEIPASS", ROOT))             # tài nguyên đóng gói: static/
 CACHE = ROOT / "cache"; CACHE.mkdir(exist_ok=True)
 SETTINGS_FILE = ROOT / "data" / "settings.json"
@@ -277,7 +278,10 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/":
-            return self.send(200, (RES / "static/index.html").read_bytes(), "text/html; charset=utf-8")
+            from appinfo import VERSION
+            return self.send(200, (RES / "static/index.html").read_text(encoding="utf-8").replace("{{VERSION}}", VERSION).encode("utf-8"), "text/html; charset=utf-8")
+        if u.path == "/logo.png":
+            return self.send(200, (RES / "static/logo.png").read_bytes(), "image/png")
         if u.path == "/api/voices":
             return self.send(200, json.dumps(VOICES).encode(), "application/json")
         if u.path == "/api/tones":

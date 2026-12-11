@@ -1,4 +1,16 @@
-# Đọc Việt – app đọc văn bản tiếng Việt (local, miễn phí)
+# nZ VN Speker – app đọc văn bản tiếng Việt (local, miễn phí)
+
+![logo](assets/logo.png)
+
+## Cài đặt nhanh (Windows 10/11)
+
+Tải **`nZ-VN-Speker-Setup-1.0.0.exe`** ở mục [Releases](https://github.com/nZhiep/nZ_vi_tts/releases), bấm đúp để cài (không cần quyền admin, không cần cài Python). Dữ liệu người dùng (cài đặt, từ điển, cache, mp3 đã xuất) nằm ở `%APPDATA%\nZ VN Speker` và **được giữ lại khi gỡ app**. Cần Microsoft Edge WebView2 Runtime (Windows 11 có sẵn; Windows 10 thường có cùng Edge).
+
+Tự đóng gói: `build_installer.bat` (cần Python và Inno Setup 6: `winget install JRSoftware.InnoSetup`).
+
+---
+
+*Phần dưới là cách chạy từ mã nguồn.*
 
 Dùng giọng edge-tts (Microsoft Neural: Hoài My – nữ, Nam Minh – nam). **Cần internet** khi tạo giọng mới (đoạn đã có trong `cache/` thì đọc lại không cần mạng).
 

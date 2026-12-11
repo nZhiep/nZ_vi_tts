@@ -6,10 +6,10 @@ Hai tang, chay theo thu tu:
 Sau cung, cau/doan chi con ky hieu (khong co chu, so) coi la "bo qua" (skip) neu "skipSymbols" bat.
 Dinh dang file: docs/DINH-DANG-TU-DIEN.md
 """
-import json, re, sys, threading
+import json, os, re, sys, threading
 from pathlib import Path
 
-ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent   # frozen: cạnh DocViet.exe
+ROOT = (Path(os.environ.get("APPDATA", Path.home())) / "nZ VN Speker") if getattr(sys, "frozen", False) else Path(__file__).parent   # bản cài đặt: %APPDATA%\nZ VN Speker
 DATA = ROOT / "data"
 RULES_FILE = DATA / "rules.json"
 

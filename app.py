@@ -6,14 +6,16 @@ Neu co ban cu dang giu cong 8765 thi tu thay bang ban nay. Khong co pywebview/We
 import os, subprocess, sys, threading, time, urllib.request, webbrowser
 from pathlib import Path
 
-ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent   # frozen: cạnh DocViet.exe
-sys.path.insert(0, str(ROOT))
+ROOT = (Path(os.environ.get("APPDATA", Path.home())) / "nZ VN Speker") if getattr(sys, "frozen", False) else Path(__file__).parent   # bản cài đặt: %APPDATA%\nZ VN Speker (dữ liệu, log)
+SRC = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+sys.path.insert(0, str(SRC))
 if sys.stdout is None or sys.stderr is None:          # chạy bằng pythonw: không có console → ghi log ra file
-    (ROOT / "data").mkdir(exist_ok=True)
+    (ROOT / "data").mkdir(parents=True, exist_ok=True)
     _log = open(ROOT / "data" / "app.log", "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stdout or _log; sys.stderr = sys.stderr or _log
 
 import deps; deps.ensure()
+from appinfo import APP_NAME
 import server
 
 URL = f"http://127.0.0.1:{server.PORT}/"
@@ -53,7 +55,7 @@ def free_port():
     pid = _pid_on_port()
     if pid:
         name = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, creationflags=0x08000000).stdout.lower()
-        if "python" in name:
+        if "python" in name or "nz-vn-speker" in name:
             subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, creationflags=0x08000000); time.sleep(1)
     try:
         server.make_server().server_close(); return True
@@ -86,7 +88,7 @@ def main():
             return 0
 
     webview.settings["ALLOW_DOWNLOADS"] = True              # nút "Tải xuống" mp3
-    win = webview.create_window("Đọc Việt", URL, width=1400, height=900, min_size=(900, 600))
+    win = webview.create_window(APP_NAME, URL, width=1400, height=900, min_size=(900, 600))
     result = {}
     def selftest_job():
         try:
@@ -102,7 +104,7 @@ def main():
     webview.start(selftest_job if selftest else None, private_mode=False, storage_path=str(store))
     srv.shutdown()
     if selftest:
-        print("SELFTEST", result); return 0 if result.get("title") == "Đọc Việt" else 2
+        print("SELFTEST", result); return 0 if result.get("title") == APP_NAME else 2
     return 0
 
 
@@ -115,6 +117,6 @@ if __name__ == "__main__":
         import traceback
         traceback.print_exc()                              # chạy ẩn (pythonw): lỗi vào data/app.log
         try:
-            import ctypes; ctypes.windll.user32.MessageBoxW(0, "Đọc Việt không mở được.\nXem chi tiết ở data\\app.log", "Đọc Việt", 0x10)
+            import ctypes; ctypes.windll.user32.MessageBoxW(0, "nZ VN Speker không mở được.\nXem chi tiết ở data\\app.log", "nZ VN Speker", 0x10)
         except Exception: pass
         sys.exit(1)

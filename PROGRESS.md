@@ -56,6 +56,11 @@ Cập nhật: 2026-12-09 (giao diện PC 2 cột, sửa tạo mp3, nút Xóa kh�
 - Sửa lỗi: `do_POST` có `import threading` cục bộ làm `/api/shutdown` văng UnboundLocalError (bản app cũ không tắt nhẹ được; `app.py` vẫn có đường lui tắt tiến trình python giữ cổng).
 - Đã thử trên server thử cổng 8799 + thư mục tạm: đủ cache → xong ngay (cached 3/3); thiếu 1 đoạn → "dùng lại 2, tải thêm 1"; 1.3x → `exact:false`.
 
+## Đã làm: bản 1.0.0 — logo + trình cài đặt (2026-12-11)
+- Logo do người dùng cung cấp (`assets/logo-src.webp`) → `make_icon.py` cắt ô vuông bo góc, tạo `assets/logo.png`, `assets/icon.ico`, `static/logo.png` (hiện ở đầu trang). Tên hiển thị: **nZ VN Speker**; phiên bản ở `appinfo.py` (hiện cạnh tên, dùng cho installer).
+- `build_installer.bat` → PyInstaller (`nZ-VN-Speker.exe`) + Inno Setup (`installer.iss`) → `dist\nZ-VN-Speker-Setup-1.0.0.exe` (~26 MB, cài theo người dùng không cần admin, có Start Menu + tuỳ chọn Desktop). Bản cài đặt ghi dữ liệu ở `%APPDATA%\nZ VN Speker` (giữ lại khi gỡ). Đã thử: cài im lặng vào thư mục tạm → `--selftest` đạt → gỡ sạch, dữ liệu người dùng còn.
+- Chưa kiểm tra: máy chưa có WebView2; SmartScreen sẽ cảnh báo vì installer chưa ký số.
+
 ## Đang làm: đổi giọng / giọng vùng miền (xem docs/THIET-KE-VOICE.md)
 - Đã thử Piper (3 giọng Việt): loại, chất lượng không ổn.
 - Đã làm prototype DSP `voice_lab/voicechanger.py` (WORLD vocoder): đổi cao độ, formant, hơi thở, nhấn nhá; có 6 preset (nam, nam-tram, nu-tre, be-gai, nguoi-gia, tham). Chưa tích hợp vào app; chưa có đánh giá nghe của người dùng.
